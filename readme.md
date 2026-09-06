@@ -99,7 +99,7 @@ For convenience, this repository includes `run-renamer.sh` — a safe, local-onl
 DRY_RUN=1 ./run-renamer.sh /path/to/folder
 
 # Use Ollama with a specific model and recurse into subfolders
-PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh /path/to/folder --include-subdirectories=true
+PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh /path/to/folder --include-subdirectories
 ```
 
 Behavior is controlled with environment variables (all optional):
@@ -114,6 +114,8 @@ Behavior is controlled with environment variables (all optional):
 
 Any additional arguments after the path are forwarded to `ai-renamer` (e.g. `--case=snakeCase --chars=25`).
 
+> Note: the launcher script (`run-renamer.sh`) defaults to the `lm-studio` provider, while running `ai-renamer` directly defaults to `ollama`. Set `PROVIDER` (script) or `--provider` (direct) to choose explicitly.
+
 ### Logging & Dry Run
 
 `ai-renamer` supports two flags useful for unattended/scheduled runs:
@@ -121,9 +123,25 @@ Any additional arguments after the path are forwarded to `ai-renamer` (e.g. `--c
 - `--dry-run` (`-d`): preview the new names without renaming any files
 - `--log-file <path>` (`-g`): append timestamped, structured logs to a file (the launcher sets this automatically)
 
+### Idempotent Re-runs (Manifest)
+
+To make repeated/scheduled runs safe, `ai-renamer` keeps a manifest of files it has already renamed, keyed by a SHA-256 hash of the file **contents**. On later runs, files whose content is already in the manifest are skipped, so names don't drift or accumulate numeric suffixes over time.
+
+- `--manifest-file <path>` (`-M`): where to store the manifest (default: `~/.ai-renamer-manifest.json`)
+- `--force` (`-F`): re-process files even if they're already in the manifest
+
+Because model output is also pinned to deterministic settings (`temperature: 0`, fixed `seed`), the same content produces the same filename every time. If you want to force a fresh naming pass, use `--force` or delete the manifest file.
+
 ### File Type Configuration
 
-Which files get processed is controlled by `file-types.config.json` at the repository root. Only extensions listed under `process` (Microsoft Office files, PDF, and images by default) are renamed; everything else is skipped.
+Which files get processed is controlled by `file-types.config.json` at the repository root. Only extensions listed under `process` (Microsoft Office files, PDF, images, and videos by default) are renamed; everything else is skipped. The full default set is:
+
+- **microsoft**: `.doc .docx .dot .dotx .docm .xls .xlsx .xlsm .xlsb .xlt .xltx .ppt .pptx .pptm .pps .ppsx .pot .potx`
+- **pdf**: `.pdf`
+- **images**: `.jpg .jpeg .png .bmp .tif .tiff .gif .webp`
+- **videos**: `.mp4 .avi .mov .wmv .flv .mkv .webm` (require `ffmpeg`)
+
+> Note: legacy binary Office formats `.xls`, `.ppt` (and `.xlt/.pps/.pot`) are matched by the config but cannot have their text extracted without extra tooling, so they are reported as errors. Modern `.docx/.xlsx/.pptx` and legacy `.doc` are fully supported.
 
 ```json
 {
@@ -166,13 +184,17 @@ Options:
   -l, --language                Set the output language (e.g. English, Turkish)
                                                                         [string]
   -s, --include-subdirectories  Include files in subdirectories when processing
-                                (e.g: true, false)                      [string]
+                                                                       [boolean]
   -r, --custom-prompt           Add a custom prompt to the LLM (e.g. "Only
                                 describe the background")               [string]
   -d, --dry-run                 Preview new names without renaming any files
                                                                        [boolean]
   -g, --log-file                Append structured logs to the given file path
                                                                         [string]
+  -F, --force                   Re-process files even if already in the manifest
+                                                                       [boolean]
+  -M, --manifest-file           Path to the processed-files manifest
+                                (default: ~/.ai-renamer-manifest.json)  [string]
 ```
 
 `ai-renamer` uses `change-case` library for case styling

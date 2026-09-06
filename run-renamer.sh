@@ -72,7 +72,7 @@ EXAMPLES:
   DRY_RUN=1 ./run-renamer.sh ~/Documents/inbox
 
   # Use Ollama with a specific model and recurse into subfolders
-  PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh ~/Documents/inbox --include-subdirectories=true
+  PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh ~/Documents/inbox --include-subdirectories
 
   # Custom server port and log directory
   BASE_URL=http://127.0.0.1:1235 LOG_DIR=/var/log/ai-renamer ./run-renamer.sh ~/Documents/inbox
