@@ -31,6 +31,11 @@ module.exports = {
   warn: (message) => write('WARN', message),
   error: (message) => { stats.errors++; write('ERROR', message) },
   stats,
+  reset: () => {
+    stats.renamed = 0
+    stats.skipped = 0
+    stats.errors = 0
+  },
   summary: () => {
     write('SUMMARY', `renamed: ${stats.renamed} | skipped: ${stats.skipped} | errors: ${stats.errors}`)
   }

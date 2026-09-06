@@ -1,18 +1,7 @@
-const fs = require('fs')
-const path = require('path')
+const fs = require('fs').promises
 
-const deleteDirectory = ({ folderPath }) => {
-  if (fs.existsSync(folderPath)) {
-    fs.readdirSync(folderPath).forEach((file) => {
-      const curPath = path.join(folderPath, file)
-      if (fs.lstatSync(curPath).isDirectory()) {
-        deleteDirectory({ folderPath: curPath })
-      } else {
-        fs.unlinkSync(curPath)
-      }
-    })
-    fs.rmdirSync(folderPath)
-  }
+const deleteDirectory = async ({ folderPath }) => {
+  await fs.rm(folderPath, { recursive: true, force: true })
 }
 
 module.exports = deleteDirectory
