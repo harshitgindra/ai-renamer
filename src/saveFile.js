@@ -1,6 +1,8 @@
 const path = require('path')
 const fs = require('fs').promises
 
+const logger = require('./logger')
+
 module.exports = async ({ ext, newName, filePath }) => {
   try {
     const dir = path.dirname(filePath)
@@ -22,6 +24,6 @@ module.exports = async ({ ext, newName, filePath }) => {
     await fs.rename(filePath, newPath)
     return newFileName
   } catch (err) {
-    console.log(err.message)
+    logger.error(err.message)
   }
 }

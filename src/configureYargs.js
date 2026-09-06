@@ -16,7 +16,12 @@ const loadConfig = async () => {
 }
 
 const saveConfig = async ({ config }) => {
-  await fs.writeFile(CONFIG_FILE, JSON.stringify(config, null, 2))
+  await fs.writeFile(CONFIG_FILE, JSON.stringify(config, null, 2), { mode: 0o600 })
+  try {
+    await fs.chmod(CONFIG_FILE, 0o600)
+  } catch (err) {
+    // ignore chmod failures (e.g. unsupported filesystem)
+  }
 }
 
 module.exports = async () => {
@@ -77,6 +82,16 @@ module.exports = async () => {
       alias: 'r',
       type: 'string',
       description: 'Add a custom prompt to the LLM (e.g. "Only describe the background")'
+    })
+    .option('dry-run', {
+      alias: 'd',
+      type: 'boolean',
+      description: 'Preview new names without renaming any files'
+    })
+    .option('log-file', {
+      alias: 'g',
+      type: 'string',
+      description: 'Append structured logs to the given file path'
     }).argv
 
   if (argv.help) {

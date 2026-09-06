@@ -76,6 +76,70 @@ npx ai-renamer /path --provider=ollama --base-url=http://127.0.0.1:11434
 npx ai-renamer /path --provider=lm-studio --base-url=http://127.0.0.1:1234
 ```
 
+## Launcher Script (run-renamer.sh)
+
+For convenience, this repository includes `run-renamer.sh` — a safe, local-only launcher that manages prerequisites for you and is safe to re-run (e.g. on a schedule). It:
+
+- Verifies **Node.js**/**npm** are installed
+- Installs npm dependencies **only if missing** (idempotent)
+- Warns if **ffmpeg** is not installed (only needed for video files)
+- **Health-checks** the local model server and refuses to run if it's unreachable
+- Writes a timestamped run log into `./logs`
+- Passes any extra flags straight through to `ai-renamer`
+- Never contacts the internet for model calls (Ollama/LM Studio only)
+
+```bash
+# Show help
+./run-renamer.sh --help
+
+# Basic run against LM Studio (default provider)
+./run-renamer.sh /path/to/folder
+
+# Preview only, no files are renamed
+DRY_RUN=1 ./run-renamer.sh /path/to/folder
+
+# Use Ollama with a specific model and recurse into subfolders
+PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh /path/to/folder --include-subdirectories=true
+```
+
+Behavior is controlled with environment variables (all optional):
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `PROVIDER` | `ollama` or `lm-studio` | `lm-studio` |
+| `MODEL` | Model name to use | auto-selected |
+| `BASE_URL` | Local server URL | per provider |
+| `LOG_DIR` | Directory for run logs | `./logs` |
+| `DRY_RUN` | Set to `1` to preview without renaming | `0` |
+
+Any additional arguments after the path are forwarded to `ai-renamer` (e.g. `--case=snakeCase --chars=25`).
+
+### Logging & Dry Run
+
+`ai-renamer` supports two flags useful for unattended/scheduled runs:
+
+- `--dry-run` (`-d`): preview the new names without renaming any files
+- `--log-file <path>` (`-g`): append timestamped, structured logs to a file (the launcher sets this automatically)
+
+### File Type Configuration
+
+Which files get processed is controlled by `file-types.config.json` at the repository root. Only extensions listed under `process` (Microsoft Office files, PDF, and images by default) are renamed; everything else is skipped.
+
+```json
+{
+  "process": {
+    "microsoft": [".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"],
+    "pdf": [".pdf"],
+    "images": [".jpg", ".jpeg", ".png", ".gif", ".webp"]
+  },
+  "additionalExtensions": [],
+  "ignoreExtensions": []
+}
+```
+
+- `additionalExtensions`: add any extra extensions you want processed (e.g. `".txt"`)
+- `ignoreExtensions`: always skipped — takes precedence over everything else
+
 ## Params
 
 The values of the flags will be saved to your disk when you use them. You can find the config file at `~/ai-renamer.json`. If you're using a Mac it's `/Users/your-user-name/ai-renamer.json`. Also when you set a flag you don't have to use them again. The script gets the values from this config file.
@@ -105,6 +169,10 @@ Options:
                                 (e.g: true, false)                      [string]
   -r, --custom-prompt           Add a custom prompt to the LLM (e.g. "Only
                                 describe the background")               [string]
+  -d, --dry-run                 Preview new names without renaming any files
+                                                                       [boolean]
+  -g, --log-file                Append structured logs to the given file path
+                                                                        [string]
 ```
 
 `ai-renamer` uses `change-case` library for case styling

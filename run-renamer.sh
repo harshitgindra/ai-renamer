@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+#
+# run-renamer.sh — safe launcher for ai-renamer (local-only)
+#
+# Handles prerequisites (Node.js, npm deps, ffmpeg), verifies the local
+# model server is reachable, and runs the renamer. Safe to re-run: it only
+# installs what is missing and never touches the internet for model calls.
+#
+# Usage:
+#   ./run-renamer.sh /path/to/folder [extra ai-renamer flags...]
+#
+# Environment overrides:
+#   PROVIDER   ollama | lm-studio         (default: lm-studio)
+#   MODEL      model name                 (default: auto-selected)
+#   BASE_URL   local server URL           (default per provider)
+#   LOG_DIR    where run logs are written (default: ./logs)
+#   DRY_RUN    set to "1" to preview only
+#
+set -euo pipefail
+
+# --- resolve paths ---------------------------------------------------------
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENTRY="${SCRIPT_DIR}/src/index.js"
+
+# --- config (env-overridable) ---------------------------------------------
+PROVIDER="${PROVIDER:-lm-studio}"
+LOG_DIR="${LOG_DIR:-${SCRIPT_DIR}/logs}"
+DRY_RUN="${DRY_RUN:-0}"
+
+case "${PROVIDER}" in
+  ollama)    DEFAULT_BASE_URL="http://127.0.0.1:11434"; HEALTH_PATH="/api/tags" ;;
+  lm-studio) DEFAULT_BASE_URL="http://127.0.0.1:1234";  HEALTH_PATH="/v1/models" ;;
+  *) echo "ERROR: unsupported PROVIDER '${PROVIDER}' (use ollama or lm-studio)"; exit 1 ;;
+esac
+BASE_URL="${BASE_URL:-${DEFAULT_BASE_URL}}"
+
+log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+die() { log "ERROR: $*"; exit 1; }
+
+usage() {
+  cat <<'USAGE'
+run-renamer.sh — safe launcher for ai-renamer (local-only)
+
+Handles prerequisites (Node.js, npm deps, ffmpeg), verifies the local model
+server is reachable, then runs the renamer. Safe to re-run: it only installs
+what is missing and never contacts the internet for model calls.
+
+USAGE:
+  ./run-renamer.sh /path/to/folder [extra ai-renamer flags...]
+  ./run-renamer.sh -h | --help
+
+ARGUMENTS:
+  /path/to/folder    File or folder to process (required)
+  extra flags        Any additional ai-renamer flags are passed straight
+                     through (e.g. --case=snakeCase --chars=25)
+
+OPTIONS:
+  -h, --help         Show this help and exit
+
+ENVIRONMENT OVERRIDES:
+  PROVIDER   ollama | lm-studio          (default: lm-studio)
+  MODEL      model name                  (default: auto-selected)
+  BASE_URL   local server URL            (default: per provider)
+  LOG_DIR    directory for run logs      (default: ./logs)
+  DRY_RUN    set to "1" to preview only  (default: 0)
+
+EXAMPLES:
+  # Basic run against LM Studio (default provider)
+  ./run-renamer.sh ~/Documents/inbox
+
+  # Preview only, no files renamed
+  DRY_RUN=1 ./run-renamer.sh ~/Documents/inbox
+
+  # Use Ollama with a specific model and recurse into subfolders
+  PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh ~/Documents/inbox --include-subdirectories=true
+
+  # Custom server port and log directory
+  BASE_URL=http://127.0.0.1:1235 LOG_DIR=/var/log/ai-renamer ./run-renamer.sh ~/Documents/inbox
+USAGE
+}
+
+# --- help flag (handle before any validation) ------------------------------
+case "${1:-}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+esac
+
+# --- validate input --------------------------------------------------------
+INPUT_PATH="${1:-}"
+if [ -z "${INPUT_PATH}" ]; then
+  usage
+  echo
+  die "no input path provided"
+fi
+[ -e "${INPUT_PATH}" ] || die "input path does not exist: ${INPUT_PATH}"
+shift || true
+
+# --- prerequisite: Node.js -------------------------------------------------
+command -v node >/dev/null 2>&1 || die "Node.js is not installed. Install from https://nodejs.org (or 'brew install node')."
+log "Node.js: $(node -v)"
+command -v npm >/dev/null 2>&1 || die "npm is not installed."
+
+# --- prerequisite: npm dependencies (install only if missing) --------------
+if [ ! -d "${SCRIPT_DIR}/node_modules" ]; then
+  log "Installing npm dependencies..."
+  ( cd "${SCRIPT_DIR}" && npm install --no-audit --no-fund )
+else
+  log "npm dependencies present (skipping install)."
+fi
+
+# --- prerequisite: ffmpeg (warn only; only needed for videos) --------------
+if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+  log "ffmpeg: available"
+else
+  log "WARNING: ffmpeg/ffprobe not found — video renaming will be skipped. Install with 'brew install ffmpeg'."
+fi
+
+# --- health check: local model server must be up --------------------------
+log "Checking local model server at ${BASE_URL} ..."
+if command -v curl >/dev/null 2>&1; then
+  if ! curl -fsS --max-time 5 "${BASE_URL}${HEALTH_PATH}" >/dev/null 2>&1; then
+    die "Cannot reach ${PROVIDER} at ${BASE_URL}. Start the local server and load a model first."
+  fi
+  log "Model server reachable."
+else
+  log "WARNING: curl not found — skipping server health check."
+fi
+
+# --- build args ------------------------------------------------------------
+mkdir -p "${LOG_DIR}"
+RUN_LOG="${LOG_DIR}/ai-renamer-$(date '+%Y%m%d-%H%M%S').log"
+
+ARGS=( "${ENTRY}" "${INPUT_PATH}" "--provider=${PROVIDER}" "--base-url=${BASE_URL}" "--log-file=${RUN_LOG}" )
+[ -n "${MODEL:-}" ] && ARGS+=( "--model=${MODEL}" )
+[ "${DRY_RUN}" = "1" ] && ARGS+=( "--dry-run" )
+ARGS+=( "$@" )
+
+log "Running: node ${ARGS[*]}"
+log "Log file: ${RUN_LOG}"
+
+# --- execute ---------------------------------------------------------------
+node "${ARGS[@]}"
+STATUS=$?
+log "ai-renamer exited with status ${STATUS}"
+exit ${STATUS}

@@ -1,0 +1,18 @@
+{
+  "_comment": "ai-renamer file type config. Only extensions listed under 'process' are renamed; everything else is skipped unless added to 'additionalExtensions'. Anything in 'ignoreExtensions' is always skipped (takes precedence).",
+  "process": {
+    "microsoft": [
+      ".doc", ".docx", ".dot", ".dotx", ".docm",
+      ".xls", ".xlsx", ".xlsm", ".xlsb", ".xlt", ".xltx",
+      ".ppt", ".pptx", ".pptm", ".pps", ".ppsx", ".pot", ".potx"
+    ],
+    "pdf": [
+      ".pdf"
+    ],
+    "images": [
+      ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".gif", ".webp"
+    ]
+  },
+  "additionalExtensions": [],
+  "ignoreExtensions": []
+}

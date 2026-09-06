@@ -1,4 +1,5 @@
 const axios = require('axios')
+const logger = require('./logger')
 
 const ollamaApis = async ({ baseURL }) => {
   try {
@@ -88,7 +89,7 @@ module.exports = async options => {
   try {
     const _models = await listModels(options)
     const models = filterModelNames(_models)
-    console.log(`⚪ Available models: ${models.map(m => m.name).join(', ')}`)
+    logger.info(`Available models: ${models.map(m => m.name).join(', ')}`)
 
     const model = await chooseModel({ models })
     if (!model) throw new Error('🔴 No suitable model found')

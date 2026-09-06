@@ -1,6 +1,7 @@
 const path = require('path')
 const fs = require('fs').promises
 
+const logger = require('./logger')
 const processFile = require('./processFile')
 
 const processDirectory = async ({ options, inputPath }) => {
@@ -16,7 +17,7 @@ const processDirectory = async ({ options, inputPath }) => {
       }
     }
   } catch (err) {
-    console.log(err.message)
+    logger.error(err.message)
   }
 }
 

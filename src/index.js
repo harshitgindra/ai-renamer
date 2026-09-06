@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 
+const path = require('path')
+
+const logger = require('./logger')
 const processPath = require('./processPath')
 const configureYargs = require('./configureYargs')
 
@@ -9,13 +12,25 @@ const main = async () => {
     const [inputPath] = argv._
 
     if (!inputPath) {
-      console.log('🔴 Please provide a file or folder path')
+      logger.error('Please provide a file or folder path')
       process.exit(1)
     }
 
-    await processPath({ ...config, inputPath })
+    if (argv['log-file']) {
+      logger.setLogFile(path.resolve(argv['log-file']))
+      logger.info(`Logging to file: ${logger.getLogFile()}`)
+    }
+
+    const dryRun = argv['dry-run'] === true || config.defaultDryRun === true
+    if (dryRun) logger.info('DRY RUN mode: no files will be renamed')
+
+    logger.info('ai-renamer started')
+    await processPath({ ...config, inputPath, dryRun })
+    logger.summary()
+    logger.info('ai-renamer finished')
   } catch (err) {
-    console.log(err.message)
+    logger.error(err.message)
+    process.exit(1)
   }
 }
 
