@@ -9,7 +9,12 @@ const processDirectory = async ({ options, inputPath }) => {
     const files = await fs.readdir(inputPath)
     for (const file of files) {
       const filePath = path.join(inputPath, file)
-      const fileStats = await fs.stat(filePath)
+      // lstat (not stat) so we don't follow symlinks into loops.
+      const fileStats = await fs.lstat(filePath)
+      if (fileStats.isSymbolicLink()) {
+        logger.skip(`Skipping symlink: ${path.relative(options.inputPath || inputPath, filePath)}`)
+        continue
+      }
       if (fileStats.isFile()) {
         await processFile({ ...options, filePath })
       } else if (fileStats.isDirectory() && options.includeSubdirectories) {
