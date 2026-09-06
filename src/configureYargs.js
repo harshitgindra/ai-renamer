@@ -4,6 +4,8 @@ const yargs = require('yargs')
 const fs = require('fs').promises
 const { hideBin } = require('yargs/helpers')
 
+const logger = require('./logger')
+
 const CONFIG_FILE = path.join(os.homedir(), 'ai-renamer.json')
 
 const loadConfig = async () => {
@@ -75,8 +77,8 @@ module.exports = async () => {
     })
     .option('include-subdirectories', {
       alias: 's',
-      type: 'string',
-      description: 'Include files in subdirectories when processing (e.g: true, false)'
+      type: 'boolean',
+      description: 'Include files in subdirectories when processing'
     })
     .option('custom-prompt', {
       alias: 'r',
@@ -92,6 +94,16 @@ module.exports = async () => {
       alias: 'g',
       type: 'string',
       description: 'Append structured logs to the given file path'
+    })
+    .option('force', {
+      alias: 'F',
+      type: 'boolean',
+      description: 'Re-process files even if already in the manifest'
+    })
+    .option('manifest-file', {
+      alias: 'M',
+      type: 'string',
+      description: 'Path to the processed-files manifest (default: ~/.ai-renamer-manifest.json)'
     }).argv
 
   if (argv.help) {
@@ -99,53 +111,60 @@ module.exports = async () => {
     process.exit(0)
   }
 
+  let configChanged = false
+
   if (argv.provider) {
     config.defaultProvider = argv.provider
-    await saveConfig({ config })
+    configChanged = true
   }
 
   if (argv['api-key']) {
+    logger.warn('API key will be stored in plain text at ~/ai-renamer.json')
     config.defaultApiKey = argv['api-key']
-    await saveConfig({ config })
+    configChanged = true
   }
 
   if (argv['base-url']) {
     config.defaultBaseURL = argv['base-url']
-    await saveConfig({ config })
+    configChanged = true
   }
 
   if (argv.model) {
     config.defaultModel = argv.model
-    await saveConfig({ config })
+    configChanged = true
   }
 
   if (argv.frames) {
     config.defaultFrames = argv.frames
-    await saveConfig({ config })
+    configChanged = true
   }
 
   if (argv.case) {
     config.defaultCase = argv.case
-    await saveConfig({ config })
+    configChanged = true
   }
 
   if (argv.chars) {
     config.defaultChars = argv.chars
-    await saveConfig({ config })
+    configChanged = true
   }
 
   if (argv.language) {
     config.defaultLanguage = argv.language
-    await saveConfig({ config })
+    configChanged = true
   }
 
-  if (argv['include-subdirectories']) {
+  if (argv['include-subdirectories'] !== undefined) {
     config.defaultIncludeSubdirectories = argv['include-subdirectories']
-    await saveConfig({ config })
+    configChanged = true
   }
 
   if (argv['custom-prompt']) {
     config.defaultCustomPrompt = argv['custom-prompt']
+    configChanged = true
+  }
+
+  if (configChanged) {
     await saveConfig({ config })
   }
 
