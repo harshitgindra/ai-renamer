@@ -35,6 +35,17 @@ test('isProcessableFile: allows configured types, rejects others', () => {
   assert.strictEqual(isProcessableFile({ filePath: 'noext' }), false)
 })
 
+test('isProcessableFile: legacy binary Office formats are NOT processable', () => {
+  const isProcessableFile = require('../src/isProcessableFile')
+  for (const f of ['a.xls', 'a.xlt', 'a.ppt', 'a.pps', 'a.pot']) {
+    assert.strictEqual(isProcessableFile({ filePath: f }), false, `${f} should be skipped`)
+  }
+  // but modern OOXML and legacy Word are still processable
+  for (const f of ['a.xlsx', 'a.pptx', 'a.doc', 'a.dot']) {
+    assert.strictEqual(isProcessableFile({ filePath: f }), true, `${f} should be processable`)
+  }
+})
+
 test('isProcessableFile: is case-insensitive', () => {
   const isProcessableFile = require('../src/isProcessableFile')
   assert.strictEqual(isProcessableFile({ filePath: 'REPORT.PDF' }), true)

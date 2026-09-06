@@ -136,12 +136,12 @@ Because model output is also pinned to deterministic settings (`temperature: 0`,
 
 Which files get processed is controlled by `file-types.config.json` at the repository root. Only extensions listed under `process` (Microsoft Office files, PDF, images, and videos by default) are renamed; everything else is skipped. The full default set is:
 
-- **microsoft**: `.doc .docx .dot .dotx .docm .xls .xlsx .xlsm .xlsb .xlt .xltx .ppt .pptx .pptm .pps .ppsx .pot .potx`
+- **microsoft**: `.doc .docx .dot .dotx .docm .xlsx .xlsm .xlsb .xltx .pptx .pptm .ppsx .potx`
 - **pdf**: `.pdf`
 - **images**: `.jpg .jpeg .png .bmp .tif .tiff .gif .webp`
 - **videos**: `.mp4 .avi .mov .wmv .flv .mkv .webm` (require `ffmpeg`)
 
-> Note: legacy binary Office formats `.xls`, `.ppt` (and `.xlt/.pps/.pot`) are matched by the config but cannot have their text extracted without extra tooling, so they are reported as errors. Modern `.docx/.xlsx/.pptx` and legacy `.doc` are fully supported.
+> Note: legacy binary Office formats (`.xls`, `.ppt`, `.xlt`, `.pps`, `.pot`) are intentionally excluded because their text can't be extracted without extra tooling. Modern `.docx/.xlsx/.pptx` and legacy Word `.doc/.dot` are fully supported. Add any extension you want back via `additionalExtensions`.
 
 ```json
 {

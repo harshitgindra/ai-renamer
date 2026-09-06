@@ -3,8 +3,8 @@
   "process": {
     "microsoft": [
       ".doc", ".docx", ".dot", ".dotx", ".docm",
-      ".xls", ".xlsx", ".xlsm", ".xlsb", ".xlt", ".xltx",
-      ".ppt", ".pptx", ".pptm", ".pps", ".ppsx", ".pot", ".potx"
+      ".xlsx", ".xlsm", ".xlsb", ".xltx",
+      ".pptx", ".pptm", ".ppsx", ".potx"
     ],
     "pdf": [
       ".pdf"
