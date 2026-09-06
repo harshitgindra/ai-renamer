@@ -1,6 +1,29 @@
 const fs = require('fs')
 const axios = require('axios')
 
+const REQUEST_TIMEOUT = 120000 // 2 minutes
+const MAX_RETRIES = 3
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
+// Retry transient network/5xx errors with exponential backoff. Client errors
+// (4xx) and other non-transient failures are thrown immediately.
+const requestWithRetry = async (config) => {
+  let lastErr
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      return await axios({ timeout: REQUEST_TIMEOUT, ...config })
+    } catch (err) {
+      lastErr = err
+      const status = err?.response?.status
+      const isClientError = status >= 400 && status < 500
+      if (isClientError || attempt === MAX_RETRIES) break
+      await sleep(2 ** attempt * 500)
+    }
+  }
+  throw lastErr
+}
+
 const ollamaApis = async ({ model, prompt, images, baseURL }) => {
   try {
     const url = `${baseURL}/api/generate`
@@ -8,7 +31,12 @@ const ollamaApis = async ({ model, prompt, images, baseURL }) => {
     const data = {
       model,
       prompt,
-      stream: false
+      stream: false,
+      // deterministic output so the same content yields the same filename
+      options: {
+        temperature: 0,
+        seed: 42
+      }
     }
 
     if (images && images.length > 0) {
@@ -18,7 +46,7 @@ const ollamaApis = async ({ model, prompt, images, baseURL }) => {
       }))
     }
 
-    const apiResult = await axios({
+    const apiResult = await requestWithRetry({
       url,
       data,
       method: 'post',
@@ -37,7 +65,10 @@ const openaiApis = async ({ model, prompt, images, apiKey, baseURL }) => {
 
     const data = {
       model,
-      stream: false
+      stream: false,
+      // deterministic output so the same content yields the same filename
+      temperature: 0,
+      seed: 42
     }
 
     const messages = [{
@@ -59,7 +90,7 @@ const openaiApis = async ({ model, prompt, images, apiKey, baseURL }) => {
 
     data.messages = messages
 
-    const apiResult = await axios({
+    const apiResult = await requestWithRetry({
       url,
       data,
       method: 'post',
