@@ -6,6 +6,11 @@
   "bin": {
     "ai-renamer": "./src/index.js"
   },
+  "scripts": {
+    "test": "node --test test/",
+    "test:coverage": "node --experimental-test-coverage --test test/",
+    "lint": "standard src/ test/"
+  },
   "description": "A Node.js CLI that uses Ollama and LM Studio models (Llava, Gemma, Llama etc.) to intelligently rename files by their contents",
   "author": {
     "name": "Ozgur Ozer",

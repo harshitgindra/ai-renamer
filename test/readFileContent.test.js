@@ -1,0 +1,77 @@
+const os = require('os')
+const test = require('node:test')
+const path = require('path')
+const assert = require('node:assert')
+const fs = require('fs')
+const { zipSync, strToU8 } = require('fflate')
+
+const readFileContent = require('../src/readFileContent')
+
+const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'readcontent-'))
+
+test('readFileContent: reads plain text', async () => {
+  const d = dir()
+  const p = path.join(d, 'a.txt')
+  fs.writeFileSync(p, 'hello world')
+  assert.strictEqual(await readFileContent({ filePath: p }), 'hello world')
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: caps very large text at 20000 chars', async () => {
+  const d = dir()
+  const p = path.join(d, 'big.txt')
+  fs.writeFileSync(p, 'x'.repeat(50000))
+  const content = await readFileContent({ filePath: p })
+  assert.strictEqual(content.length, 20000)
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: extracts text from a .docx', async () => {
+  const d = dir()
+  const p = path.join(d, 'a.docx')
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+  const docXml = `<?xml version="1.0"?><w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>Budget Report 2025</w:t></w:r></w:p></w:body></w:document>`
+  const ct = '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+  const rels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+  fs.writeFileSync(p, Buffer.from(zipSync({
+    '[Content_Types].xml': strToU8(ct),
+    '_rels/.rels': strToU8(rels),
+    'word/document.xml': strToU8(docXml)
+  })))
+  const content = await readFileContent({ filePath: p })
+  assert.match(content, /Budget Report 2025/)
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: extracts text from a .xlsx (sharedStrings)', async () => {
+  const d = dir()
+  const p = path.join(d, 'a.xlsx')
+  fs.writeFileSync(p, Buffer.from(zipSync({
+    'xl/sharedStrings.xml': strToU8('<?xml version="1.0"?><sst xmlns="x"><si><t>Revenue Sheet</t></si></sst>')
+  })))
+  const content = await readFileContent({ filePath: p })
+  assert.match(content, /Revenue Sheet/)
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: extracts text from a .pptx (slide)', async () => {
+  const d = dir()
+  const p = path.join(d, 'a.pptx')
+  fs.writeFileSync(p, Buffer.from(zipSync({
+    'ppt/slides/slide1.xml': strToU8('<?xml version="1.0"?><p:sld xmlns:a="a"><a:t>Strategy Deck</a:t></p:sld>')
+  })))
+  const content = await readFileContent({ filePath: p })
+  assert.match(content, /Strategy Deck/)
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: rejects legacy binary .xls and .ppt', async () => {
+  const d = dir()
+  const xls = path.join(d, 'a.xls')
+  const ppt = path.join(d, 'a.ppt')
+  fs.writeFileSync(xls, 'garbage')
+  fs.writeFileSync(ppt, 'garbage')
+  await assert.rejects(() => readFileContent({ filePath: xls }), /not supported/)
+  await assert.rejects(() => readFileContent({ filePath: ppt }), /not supported/)
+  fs.rmSync(d, { recursive: true, force: true })
+})

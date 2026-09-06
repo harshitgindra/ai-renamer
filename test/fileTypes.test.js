@@ -1,0 +1,56 @@
+const os = require('os')
+const test = require('node:test')
+const path = require('path')
+const assert = require('node:assert')
+const fs = require('fs')
+
+// fileTypesConfig caches on first load and reads a fixed config file, so we
+// test it against a temp config by pointing the module's CONFIG_PATH via a
+// fresh require after writing a temp file. Since CONFIG_PATH is fixed, we
+// instead test the loader logic through isProcessableFile with the real
+// config, plus normalize() directly.
+const { normalize } = require('../src/fileTypesConfig')
+
+test('normalize: adds leading dot and lowercases', () => {
+  assert.strictEqual(normalize('PDF'), '.pdf')
+  assert.strictEqual(normalize('.PNG'), '.png')
+  assert.strictEqual(normalize(' .DocX '), '.docx')
+})
+
+test('normalize: returns null for empty input', () => {
+  assert.strictEqual(normalize(''), null)
+  assert.strictEqual(normalize(null), null)
+  assert.strictEqual(normalize(undefined), null)
+})
+
+test('isProcessableFile: allows configured types, rejects others', () => {
+  const isProcessableFile = require('../src/isProcessableFile')
+  assert.strictEqual(isProcessableFile({ filePath: 'a.pdf' }), true)
+  assert.strictEqual(isProcessableFile({ filePath: 'a.docx' }), true)
+  assert.strictEqual(isProcessableFile({ filePath: 'a.png' }), true)
+  assert.strictEqual(isProcessableFile({ filePath: 'a.mp4' }), true)
+  assert.strictEqual(isProcessableFile({ filePath: 'a.txt' }), false)
+  assert.strictEqual(isProcessableFile({ filePath: 'a.js' }), false)
+  assert.strictEqual(isProcessableFile({ filePath: 'a.zip' }), false)
+  assert.strictEqual(isProcessableFile({ filePath: 'noext' }), false)
+})
+
+test('isProcessableFile: is case-insensitive', () => {
+  const isProcessableFile = require('../src/isProcessableFile')
+  assert.strictEqual(isProcessableFile({ filePath: 'REPORT.PDF' }), true)
+})
+
+// Verify the shipped config actually contains the promised groups.
+test('file-types.config.json includes videos, microsoft, pdf, images', () => {
+  const cfg = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'file-types.config.json'), 'utf8')
+  )
+  assert.ok(cfg.process.videos.includes('.mp4'))
+  assert.ok(cfg.process.microsoft.includes('.docx'))
+  assert.ok(cfg.process.pdf.includes('.pdf'))
+  assert.ok(cfg.process.images.includes('.png'))
+})
+
+test('temp dir helper sanity (os.tmpdir is absolute)', () => {
+  assert.ok(path.isAbsolute(os.tmpdir()))
+})
