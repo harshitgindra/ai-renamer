@@ -6,6 +6,8 @@ const logger = require('./logger')
 const processPath = require('./processPath')
 const configureYargs = require('./configureYargs')
 
+let activeManifest = null
+
 const main = async () => {
   try {
     const { argv, config } = await configureYargs()
@@ -24,14 +26,34 @@ const main = async () => {
     const dryRun = argv['dry-run'] === true || config.defaultDryRun === true
     if (dryRun) logger.info('DRY RUN mode: no files will be renamed')
 
+    const force = argv.force === true
+    const manifestFile = argv['manifest-file'] || undefined
+
     logger.info('ai-renamer started')
-    await processPath({ ...config, inputPath, dryRun })
+    const result = await processPath({ ...config, inputPath, dryRun, force, manifestFile })
+    activeManifest = result && result.manifest
     logger.summary()
     logger.info('ai-renamer finished')
+
+    // Non-zero exit if anything failed, so schedulers/CI can detect it.
+    if (logger.stats.errors > 0) {
+      process.exit(1)
+    }
   } catch (err) {
     logger.error(err.message)
     process.exit(1)
   }
 }
+
+// Clean shutdown on Ctrl+C: persist the manifest so progress isn't lost.
+process.on('SIGINT', async () => {
+  logger.warn('Interrupted - cleaning up...')
+  try {
+    if (activeManifest) await activeManifest.save()
+  } catch (err) {
+    // best effort
+  }
+  process.exit(130)
+})
 
 main()
