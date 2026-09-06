@@ -49,11 +49,17 @@ module.exports = async ({ frames, inputFile, framesOutputDir }) => {
       })
     })
 
-    const images = Array.from({ length: numFrames }, (_, i) =>
-      path.resolve(framesOutputDir, `frame_${String(i + 1).padStart(3, '0')}.jpg`)
-    )
+    const allFiles = await fs.readdir(framesOutputDir)
+    const images = allFiles
+      .filter(f => /^frame_\d+\.jpg$/.test(f))
+      .sort()
+      .map(f => path.resolve(framesOutputDir, f))
 
-    const videoPrompt = `Analyze these ${numFrames} frames from a ${duration.toFixed(1)}-second video. One frame every ${frameInterval.toFixed(1)} seconds.`
+    if (images.length === 0) {
+      throw new Error('No frames were extracted from the video')
+    }
+
+    const videoPrompt = `Analyze these ${images.length} frames from a ${duration.toFixed(1)}-second video. One frame every ${frameInterval.toFixed(1)} seconds.`
 
     return {
       images,
