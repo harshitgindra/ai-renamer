@@ -37,11 +37,30 @@ module.exports = async options => {
 
     const modelResult = await getModelResponse({ ...options, prompt })
 
-    const maxChars = chars + 10
-    const text = modelResult.trim().slice(-maxChars)
+    if (!modelResult || typeof modelResult !== 'string') {
+      throw new Error('Empty model response')
+    }
+
+    // The model should reply with just the filename, but may add a preamble
+    // like "Sure, here is the filename:". Models put the answer last, so take
+    // the LAST non-empty line and read from the START (not the tail).
+    const lines = modelResult
+      .trim()
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.length > 0)
+    const lastLine = lines.length > 0 ? lines[lines.length - 1] : ''
+
+    const text = lastLine.slice(0, chars + 10)
     const filename = await changeCase({ text, _case })
+
+    if (!filename || filename.trim() === '') {
+      throw new Error('Generated filename is empty')
+    }
+
     return filename
   } catch (err) {
     logger.error(`Model error: ${err.message} (${relativeFilePath})`)
+    return null
   }
 }
