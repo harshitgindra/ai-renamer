@@ -5,10 +5,30 @@ const mammoth = require('mammoth')
 const { unzipSync, strFromU8 } = require('fflate')
 const WordExtractor = require('word-extractor')
 
+const MAX_CHARS = 20000
+
 const DOCX_EXTS = ['.docx', '.docm', '.dotx']
 const XLSX_EXTS = ['.xlsx', '.xlsm', '.xlsb', '.xltx']
 const PPTX_EXTS = ['.pptx', '.pptm', '.ppsx', '.potx']
-const LEGACY_DOC_EXTS = ['.doc', '.dot', '.xls', '.xlt', '.ppt', '.pps', '.pot']
+// word-extractor only understands the legacy Word binary format.
+const LEGACY_DOC_EXTS = ['.doc', '.dot']
+// Legacy binary spreadsheet/presentation formats have no safe, dependency-free
+// text extractor here, so we explicitly reject them rather than emit garbage.
+const UNSUPPORTED_LEGACY_EXTS = ['.xls', '.xlt', '.ppt', '.pps', '.pot']
+
+// Read only the first MAX_CHARS bytes of a (possibly huge) text file instead
+// of loading the whole thing into memory.
+const readTextHead = async ({ filePath }) => {
+  let handle
+  try {
+    handle = await fs.open(filePath, 'r')
+    const buffer = Buffer.alloc(MAX_CHARS)
+    const { bytesRead } = await handle.read(buffer, 0, MAX_CHARS, 0)
+    return buffer.slice(0, bytesRead).toString('utf8')
+  } finally {
+    if (handle) await handle.close()
+  }
+}
 
 // Pull visible text out of OOXML (docx/xlsx/pptx are zipped XML) using fflate.
 const extractOoxmlText = ({ buffer, ext }) => {
@@ -50,6 +70,10 @@ module.exports = async ({ filePath }) => {
   try {
     const ext = path.extname(filePath).toLowerCase()
 
+    if (UNSUPPORTED_LEGACY_EXTS.includes(ext)) {
+      throw new Error(`Legacy binary format not supported for text extraction: ${ext}`)
+    }
+
     let content = ''
     if (ext === '.pdf') {
       const dataBuffer = await fs.readFile(filePath)
@@ -66,11 +90,10 @@ module.exports = async ({ filePath }) => {
       const doc = await extractor.extract(filePath)
       content = (doc.getBody() || '').trim()
     } else {
-      content = await fs.readFile(filePath, 'utf8')
+      content = (await readTextHead({ filePath })).trim()
     }
 
     // cap very large extractions to keep prompts reasonable
-    const MAX_CHARS = 20000
     if (content.length > MAX_CHARS) {
       content = content.slice(0, MAX_CHARS)
     }
