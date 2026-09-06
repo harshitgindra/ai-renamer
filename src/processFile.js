@@ -1,3 +1,4 @@
+const os = require('os')
 const path = require('path')
 const { v4: uuidv4 } = require('uuid')
 
@@ -5,6 +6,7 @@ const logger = require('./logger')
 const isImage = require('./isImage')
 const isVideo = require('./isVideo')
 const saveFile = require('./saveFile')
+const hashFile = require('./hashFile')
 const getNewName = require('./getNewName')
 const extractFrames = require('./extractFrames')
 const readFileContent = require('./readFileContent')
@@ -12,11 +14,13 @@ const deleteDirectory = require('./deleteDirectory')
 const isProcessableFile = require('./isProcessableFile')
 
 module.exports = async options => {
+  let framesOutputDir
+  let ext
   try {
-    const { frames, filePath, inputPath, dryRun } = options
+    const { frames, filePath, inputPath, dryRun, force, manifest } = options
 
     const fileName = path.basename(filePath)
-    const ext = path.extname(filePath).toLowerCase()
+    ext = path.extname(filePath).toLowerCase()
     const relativeFilePath = path.relative(inputPath, filePath)
 
     if (fileName === '.DS_Store') return
@@ -26,15 +30,29 @@ module.exports = async options => {
       return
     }
 
+    // Idempotency: if we've already processed this exact content, skip it so
+    // re-runs don't keep re-describing (and mangling) the same file.
+    let fileHash
+    if (manifest) {
+      try {
+        fileHash = await hashFile({ filePath })
+        if (!force && manifest.has(fileHash)) {
+          logger.skip(`Already processed: ${relativeFilePath}`)
+          return
+        }
+      } catch (err) {
+        logger.warn(`Could not hash ${relativeFilePath}: ${err.message}`)
+      }
+    }
+
     let content
     let videoPrompt
     let images = []
-    let framesOutputDir
     if (isImage({ ext })) {
       images.push(filePath)
     } else if (isVideo({ ext })) {
       logger.info(`Extracting frames from video: ${relativeFilePath}`)
-      framesOutputDir = `/tmp/ai-renamer/${uuidv4()}`
+      framesOutputDir = path.join(os.tmpdir(), 'ai-renamer', uuidv4())
       const _extractedFrames = await extractFrames({
         frames,
         framesOutputDir,
@@ -56,20 +74,33 @@ module.exports = async options => {
 
     if (dryRun) {
       logger.success(`[dry-run] Would rename: ${relativeFilePath} -> ${path.join(path.dirname(relativeFilePath), newName + ext)}`)
-      if (isVideo({ ext }) && framesOutputDir) {
-        await deleteDirectory({ folderPath: framesOutputDir })
-      }
       return
     }
 
     const newFileName = await saveFile({ ext, newName, filePath })
+    if (!newFileName) {
+      logger.error(`Failed to save file: ${relativeFilePath}`)
+      return
+    }
+
     const relativeNewFilePath = path.join(path.dirname(relativeFilePath), newFileName)
     logger.success(`Renamed: ${relativeFilePath} -> ${relativeNewFilePath}`)
 
-    if (isVideo({ ext }) && framesOutputDir) {
-      await deleteDirectory({ folderPath: framesOutputDir })
+    // Record in the manifest so future runs skip this content.
+    if (manifest && fileHash) {
+      manifest.add({ hash: fileHash, newName: newFileName, originalName: fileName })
+      await manifest.save()
     }
   } catch (err) {
     logger.error(err.message)
+  } finally {
+    // Always clean up extracted frames, even on failure.
+    if (framesOutputDir) {
+      try {
+        await deleteDirectory({ folderPath: framesOutputDir })
+      } catch (err) {
+        logger.warn(`Could not clean up temp frames: ${err.message}`)
+      }
+    }
   }
 }
