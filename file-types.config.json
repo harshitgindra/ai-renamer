@@ -11,6 +11,9 @@
     ],
     "images": [
       ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".gif", ".webp"
+    ],
+    "videos": [
+      ".mp4", ".avi", ".mov", ".wmv", ".flv", ".mkv", ".webm"
     ]
   },
   "additionalExtensions": [],
