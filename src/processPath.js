@@ -1,13 +1,27 @@
+const os = require('os')
+const path = require('path')
 const fs = require('fs').promises
 
 const logger = require('./logger')
 const processFile = require('./processFile')
 const chooseModel = require('./chooseModel')
+const { createManifest } = require('./manifest')
 const processDirectory = require('./processDirectory')
+
+const toBool = (value) =>
+  value === true || String(value).toLowerCase() === 'true'
+
+const clamp = (value, min, max, fallback) => {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.max(min, Math.min(max, n))
+}
 
 module.exports = async ({
   inputPath,
   dryRun,
+  force,
+  manifestFile,
   defaultCase,
   defaultModel,
   defaultChars,
@@ -20,6 +34,13 @@ module.exports = async ({
   defaultIncludeSubdirectories
 }) => {
   try {
+    const resolvedInput = path.resolve(inputPath)
+    const home = os.homedir()
+    const tmp = os.tmpdir()
+    if (!resolvedInput.startsWith(home) && !resolvedInput.startsWith(tmp)) {
+      logger.warn(`Processing outside home directory: ${resolvedInput}`)
+    }
+
     const provider = defaultProvider || 'ollama'
     logger.info(`Provider: ${provider}`)
 
@@ -41,19 +62,19 @@ module.exports = async ({
     const model = defaultModel || await chooseModel({ baseURL, provider })
     logger.info(`Model: ${model}`)
 
-    const frames = defaultFrames || 3
+    const frames = clamp(defaultFrames, 1, 30, 3)
     logger.info(`Frames: ${frames}`)
 
     const _case = defaultCase || 'kebabCase'
     logger.info(`Case: ${_case}`)
 
-    const chars = defaultChars || 20
+    const chars = clamp(defaultChars, 5, 100, 20)
     logger.info(`Chars: ${chars}`)
 
     const language = defaultLanguage || 'English'
     logger.info(`Language: ${language}`)
 
-    const includeSubdirectories = defaultIncludeSubdirectories === 'true' || false
+    const includeSubdirectories = toBool(defaultIncludeSubdirectories)
     logger.info(`Include subdirectories: ${includeSubdirectories}`)
 
     const customPrompt = defaultCustomPrompt || null
@@ -61,9 +82,24 @@ module.exports = async ({
       logger.info(`Custom Prompt: ${customPrompt}`)
     }
 
+    const manifest = await createManifest({ manifestFile })
+    logger.info(`Manifest: ${manifest.filePath}`)
+    if (force) logger.info('Force: re-processing all files (ignoring manifest)')
+
     logger.info('--------------------------------------------------')
 
     const stats = await fs.stat(inputPath)
+
+    // Ensure we can write to the target before doing any heavy work.
+    if (!dryRun) {
+      const writeCheckPath = stats.isDirectory() ? inputPath : path.dirname(inputPath)
+      try {
+        await fs.access(writeCheckPath, fs.constants.W_OK)
+      } catch (err) {
+        throw new Error(`No write permission for: ${writeCheckPath}`)
+      }
+    }
+
     const options = {
       model,
       _case,
@@ -71,10 +107,12 @@ module.exports = async ({
       frames,
       apiKey,
       dryRun,
+      force,
       baseURL,
       language,
       provider,
       inputPath,
+      manifest,
       includeSubdirectories,
       customPrompt
     }
@@ -84,7 +122,10 @@ module.exports = async ({
     } else if (stats.isFile()) {
       await processFile({ ...options, filePath: inputPath })
     }
+
+    return { manifest }
   } catch (err) {
     logger.error(err.message)
+    return {}
   }
 }
