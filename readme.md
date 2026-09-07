@@ -76,9 +76,9 @@ npx ai-renamer /path --provider=ollama --base-url=http://127.0.0.1:11434
 npx ai-renamer /path --provider=lm-studio --base-url=http://127.0.0.1:1234
 ```
 
-## Launcher Script (run-renamer.sh)
+## Launcher Script (run.sh)
 
-For convenience, this repository includes `run-renamer.sh` — a safe, local-only launcher that manages prerequisites for you and is safe to re-run (e.g. on a schedule). It:
+For convenience, this repository includes `run.sh` — a safe, local-only launcher that manages prerequisites for you and is safe to re-run (e.g. on a schedule). It:
 
 - Verifies **Node.js**/**npm** are installed
 - Installs npm dependencies **only if missing** (idempotent)
@@ -90,16 +90,16 @@ For convenience, this repository includes `run-renamer.sh` — a safe, local-onl
 
 ```bash
 # Show help
-./run-renamer.sh --help
+./run.sh --help
 
 # Basic run against LM Studio (default provider)
-./run-renamer.sh /path/to/folder
+./run.sh /path/to/folder
 
 # Preview only, no files are renamed
-DRY_RUN=1 ./run-renamer.sh /path/to/folder
+DRY_RUN=1 ./run.sh /path/to/folder
 
 # Use Ollama with a specific model and recurse into subfolders
-PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh /path/to/folder --include-subdirectories
+PROVIDER=ollama MODEL=gemma3:4b ./run.sh /path/to/folder --include-subdirectories
 ```
 
 Behavior is controlled with environment variables (all optional):
@@ -114,7 +114,7 @@ Behavior is controlled with environment variables (all optional):
 
 Any additional arguments after the path are forwarded to `ai-renamer` (e.g. `--case=snakeCase --chars=25`).
 
-> Note: the launcher script (`run-renamer.sh`) defaults to the `lm-studio` provider, while running `ai-renamer` directly defaults to `ollama`. Set `PROVIDER` (script) or `--provider` (direct) to choose explicitly.
+> Note: the launcher script (`run.sh`) defaults to the `lm-studio` provider, while running `ai-renamer` directly defaults to `ollama`. Set `PROVIDER` (script) or `--provider` (direct) to choose explicitly.
 
 ### Logging & Dry Run
 
@@ -123,14 +123,31 @@ Any additional arguments after the path are forwarded to `ai-renamer` (e.g. `--c
 - `--dry-run` (`-d`): preview the new names without renaming any files
 - `--log-file <path>` (`-g`): append timestamped, structured logs to a file (the launcher sets this automatically)
 
-### Idempotent Re-runs (Manifest)
+Progress is reported as the run proceeds. The tool first counts the candidate files, then logs each one with its position and how many are left, e.g.:
 
-To make repeated/scheduled runs safe, `ai-renamer` keeps a manifest of files it has already renamed, keyed by a SHA-256 hash of the file **contents**. On later runs, files whose content is already in the manifest are skipped, so names don't drift or accumulate numeric suffixes over time.
+```
+[INFO] Found 42 candidate file(s) to process
+[INFO] [1/42] Processing: invoices/jan.pdf (remaining: 41)
+[OK] Renamed: invoices/jan.pdf -> acme-january-invoice.pdf
+...
+[SUMMARY] renamed: 40 | skipped: 2 | errors: 0
+```
+
+### Idempotent Re-runs & Duplicates (Manifest)
+
+To make repeated/scheduled runs safe, `ai-renamer` keeps a manifest of files it has already renamed. Each entry is keyed by the SHA-256 hash of the file **contents** together with its **path**. This gives two behaviours:
+
+- **Idempotency:** the same file at the same path is skipped on later runs, so names don't drift or accumulate numeric suffixes.
+- **Duplicates are still renamed:** identical content living at a *different* path is renamed too — reusing the name already derived for that content (no extra model call, so duplicates get a consistent name across folders).
+
+Flags:
 
 - `--manifest-file <path>` (`-M`): where to store the manifest (default: `~/.ai-renamer-manifest.json`)
 - `--force` (`-F`): re-process files even if they're already in the manifest
 
-Because model output is also pinned to deterministic settings (`temperature: 0`, fixed `seed`), the same content produces the same filename every time. If you want to force a fresh naming pass, use `--force` or delete the manifest file.
+Because model output is also pinned to deterministic settings (`temperature: 0`, fixed `seed`), the same content produces the same filename every time.
+
+> **Important — changing naming rules requires `--force`.** The manifest only records *that* a file was named, not *which* rules produced the name. If you change the prompt, `--case`, `--chars`, `--language`, `--custom-prompt`, or the model, previously processed files will simply be **skipped** on a normal re-run. To re-apply the new rules, run once with `--force` (or delete the manifest file).
 
 ### File Type Configuration
 
