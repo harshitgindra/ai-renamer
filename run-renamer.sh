@@ -52,10 +52,27 @@ USAGE:
 ARGUMENTS:
   /path/to/folder    File or folder to process (required)
   extra flags        Any additional ai-renamer flags are passed straight
-                     through (e.g. --case=snakeCase --chars=25)
+                     through (see FORWARDABLE FLAGS below)
 
 OPTIONS:
   -h, --help         Show this help and exit
+
+FORWARDABLE ai-renamer FLAGS (appended after the path):
+  -c, --case                    Case style: kebabCase, snakeCase, camelCase,
+                                pascalCase, etc.            (default: kebabCase)
+  -x, --chars                   Max characters in the new filename (default: 20)
+  -l, --language                Output language, e.g. English, Turkish
+  -f, --frames                  Max frames to sample from videos   (default: 3)
+  -s, --include-subdirectories  Recurse into subfolders
+  -r, --custom-prompt           Extra instruction for the model
+  -F, --force                   Re-process files already in the manifest
+  -M, --manifest-file           Path to the processed-files manifest
+  -a, --api-key                 API key (only for the openai provider)
+
+  Note: --provider, --base-url, --model, --dry-run and --log-file are managed
+  by this script via the environment overrides below (PROVIDER, BASE_URL,
+  MODEL, DRY_RUN, LOG_DIR). Run `node src/index.js --help` for the full,
+  authoritative flag list.
 
 ENVIRONMENT OVERRIDES:
   PROVIDER   ollama | lm-studio          (default: lm-studio)
@@ -73,6 +90,12 @@ EXAMPLES:
 
   # Use Ollama with a specific model and recurse into subfolders
   PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh ~/Documents/inbox --include-subdirectories
+
+  # Forward naming flags: snake_case names, max 25 chars, Turkish output
+  ./run-renamer.sh ~/Documents/inbox --case=snakeCase --chars=25 --language=Turkish
+
+  # Re-process everything, ignoring the manifest
+  ./run-renamer.sh ~/Documents/inbox --force
 
   # Custom server port and log directory
   BASE_URL=http://127.0.0.1:1235 LOG_DIR=/var/log/ai-renamer ./run-renamer.sh ~/Documents/inbox
