@@ -36,7 +36,7 @@ require.cache[cpPath] = {
 
 const logger = require('../src/logger')
 const processFile = require('../src/processFile')
-const processDirectory = require('../src/processDirectory')
+const { collectFiles } = require('../src/processDirectory')
 const { createManifest } = require('../src/manifest')
 
 const setup = () => {
@@ -112,7 +112,7 @@ test('processFile: renames an image and is idempotent on re-run', async () => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-test('processDirectory: skips symlinks', async () => {
+test('collectFiles: skips symlinks', async () => {
   logger.reset()
   const root = setup()
   const real = path.join(root, 'real.png')
@@ -125,9 +125,9 @@ test('processDirectory: skips symlinks', async () => {
     fs.rmSync(root, { recursive: true, force: true })
     return
   }
-  const manifest = await createManifest({ manifestFile: path.join(root, 'm.json') })
-  await processDirectory({ options: baseOptions(root, { manifest }), inputPath: root })
-  // one real file renamed, one symlink skipped
+  const files = await collectFiles({ options: baseOptions(root), inputPath: root })
+  const names = files.map(f => path.basename(f))
+  assert.deepStrictEqual(names, ['real.png'], 'symlink should not be collected')
   assert.ok(logger.stats.skipped >= 1)
   fs.rmSync(root, { recursive: true, force: true })
 })
@@ -169,26 +169,80 @@ test('processFile: skips hidden files (dotfiles)', async () => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-test('processDirectory: skips hidden files and hidden subfolders', async () => {
+test('collectFiles: excludes hidden files and hidden subfolders', async () => {
   logger.reset()
   const root = setup()
-  // visible image (should be renamed)
   fs.writeFileSync(path.join(root, 'visible.png'), 'img')
-  // hidden file (should be skipped)
   fs.writeFileSync(path.join(root, '.hidden.png'), 'img')
-  // hidden subfolder with a processable file inside (folder should be skipped)
   fs.mkdirSync(path.join(root, '.git'))
   fs.writeFileSync(path.join(root, '.git', 'inside.png'), 'img')
+  fs.mkdirSync(path.join(root, 'sub'))
+  fs.writeFileSync(path.join(root, 'sub', 'deep.png'), 'img')
 
-  const manifest = await createManifest({ manifestFile: path.join(root, 'm.json') })
-  await processDirectory({
-    options: baseOptions(root, { manifest, includeSubdirectories: true }),
+  const files = await collectFiles({
+    options: baseOptions(root, { includeSubdirectories: true }),
     inputPath: root
   })
+  const names = files.map(f => path.basename(f)).sort()
+  assert.deepStrictEqual(names, ['deep.png', 'visible.png'])
+  // hidden entries are not collected
+  assert.ok(!names.includes('.hidden.png'))
+  assert.ok(!names.includes('inside.png'))
+  fs.rmSync(root, { recursive: true, force: true })
+})
 
-  assert.strictEqual(logger.stats.renamed, 1, 'only the visible file should be renamed')
-  assert.ok(fs.existsSync(path.join(root, '.hidden.png')), 'hidden file untouched')
-  assert.ok(fs.existsSync(path.join(root, '.git', 'inside.png')), 'hidden folder not descended into')
+test('collectFiles: does not recurse when includeSubdirectories is false', async () => {
+  const root = setup()
+  fs.writeFileSync(path.join(root, 'top.png'), 'img')
+  fs.mkdirSync(path.join(root, 'sub'))
+  fs.writeFileSync(path.join(root, 'sub', 'deep.png'), 'img')
+
+  const files = await collectFiles({
+    options: baseOptions(root, { includeSubdirectories: false }),
+    inputPath: root
+  })
+  assert.deepStrictEqual(files.map(f => path.basename(f)), ['top.png'])
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('duplicate content in different folders: both renamed, name reused', async () => {
+  logger.reset()
+  const root = setup()
+  fs.mkdirSync(path.join(root, 'A'))
+  fs.mkdirSync(path.join(root, 'B'))
+  const fileA = path.join(root, 'A', 'origA.png')
+  const fileB = path.join(root, 'B', 'origB.png')
+  // identical bytes -> identical hash
+  fs.writeFileSync(fileA, 'identical-bytes')
+  fs.writeFileSync(fileB, 'identical-bytes')
+
+  const manifest = await createManifest({ manifestFile: path.join(root, 'm.json') })
+  await processFile({ ...baseOptions(root, { manifest }), filePath: fileA })
+  await processFile({ ...baseOptions(root, { manifest }), filePath: fileB })
+
+  // both duplicates renamed to the same base name in their own folders
+  assert.strictEqual(logger.stats.renamed, 2)
+  assert.ok(fs.existsSync(path.join(root, 'A', 'renamed-file.png')))
+  assert.ok(fs.existsSync(path.join(root, 'B', 'renamed-file.png')))
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('idempotency: same file at same path is skipped on re-run', async () => {
+  logger.reset()
+  const root = setup()
+  const file = path.join(root, 'photo.png')
+  fs.writeFileSync(file, 'bytes-xyz')
+  const manifest = await createManifest({ manifestFile: path.join(root, 'm.json') })
+
+  await processFile({ ...baseOptions(root, { manifest }), filePath: file })
+  const renamed = fs.readdirSync(root).find(f => f.endsWith('.png'))
+  assert.strictEqual(renamed, 'renamed-file.png')
+
+  // re-run over the renamed file -> skipped (same content, same path)
+  logger.reset()
+  await processFile({ ...baseOptions(root, { manifest }), filePath: path.join(root, renamed) })
+  assert.strictEqual(logger.stats.renamed, 0)
+  assert.ok(logger.stats.skipped >= 1)
   fs.rmSync(root, { recursive: true, force: true })
 })
 
