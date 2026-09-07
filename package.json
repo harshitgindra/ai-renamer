@@ -13,14 +13,24 @@
   },
   "description": "A Node.js CLI that uses Ollama and LM Studio models (Llava, Gemma, Llama etc.) to intelligently rename files by their contents",
   "author": {
-    "name": "Ozgur Ozer",
-    "email": "ozgr@live.com",
-    "url": "https://github.com/ozgrozer"
+    "name": "harshitgindra",
+    "url": "https://github.com/harshitgindra"
   },
+  "contributors": [
+    {
+      "name": "Ozgur Ozer",
+      "email": "ozgr@live.com",
+      "url": "https://github.com/ozgrozer"
+    }
+  ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ozgrozer/ai-renamer.git"
+    "url": "git+https://github.com/harshitgindra/ai-renamer.git"
   },
+  "bugs": {
+    "url": "https://github.com/harshitgindra/ai-renamer/issues"
+  },
+  "homepage": "https://github.com/harshitgindra/ai-renamer#readme",
   "dependencies": {
     "axios": "^1.20.0",
     "change-case": "^5.4.4",
