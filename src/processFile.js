@@ -51,47 +51,60 @@ module.exports = async options => {
       logger.warn(`Could not stat ${relativeFilePath}: ${err.message}`)
     }
 
-    // Idempotency: if we've already processed this exact content, skip it so
-    // re-runs don't keep re-describing (and mangling) the same file.
+    // Idempotency + duplicate handling.
+    // - Same content at the SAME path (already processed) -> skip.
+    // - Same content at a DIFFERENT path -> still rename, but reuse the
+    //   previously derived name instead of calling the model again.
     let fileHash
+    let reusedName
     if (manifest) {
       try {
         fileHash = await hashFile({ filePath })
-        if (!force && manifest.has(fileHash)) {
+        const absPath = path.resolve(filePath)
+        if (!force && manifest.hasPath(fileHash, absPath)) {
           logger.skip(`Already processed: ${relativeFilePath}`)
           return
+        }
+        if (!force) {
+          reusedName = manifest.getByHash(fileHash)
         }
       } catch (err) {
         logger.warn(`Could not hash ${relativeFilePath}: ${err.message}`)
       }
     }
 
-    let content
-    let videoPrompt
-    let images = []
-    if (isImage({ ext })) {
-      images.push(filePath)
-    } else if (isVideo({ ext })) {
-      logger.info(`Extracting frames from video: ${relativeFilePath}`)
-      framesOutputDir = path.join(os.tmpdir(), 'ai-renamer', uuidv4())
-      const _extractedFrames = await extractFrames({
-        frames,
-        framesOutputDir,
-        inputFile: filePath
-      })
-      images = _extractedFrames.images
-      videoPrompt = _extractedFrames.videoPrompt
+    let newName
+    if (reusedName) {
+      logger.info(`Duplicate content: reusing name "${reusedName}" for ${relativeFilePath}`)
+      newName = reusedName
     } else {
-      content = await readFileContent({ filePath })
-      if (!content) {
-        logger.warn(`No text content: ${relativeFilePath}`)
-        return
+      let content
+      let videoPrompt
+      let images = []
+      if (isImage({ ext })) {
+        images.push(filePath)
+      } else if (isVideo({ ext })) {
+        logger.info(`Extracting frames from video: ${relativeFilePath}`)
+        framesOutputDir = path.join(os.tmpdir(), 'ai-renamer', uuidv4())
+        const _extractedFrames = await extractFrames({
+          frames,
+          framesOutputDir,
+          inputFile: filePath
+        })
+        images = _extractedFrames.images
+        videoPrompt = _extractedFrames.videoPrompt
+      } else {
+        content = await readFileContent({ filePath })
+        if (!content) {
+          logger.warn(`No text content: ${relativeFilePath}`)
+          return
+        }
       }
-    }
 
-    logger.info(`Analyzing: ${relativeFilePath}`)
-    const newName = await getNewName({ ...options, images, content, videoPrompt, relativeFilePath })
-    if (!newName) return
+      logger.info(`Analyzing: ${relativeFilePath}`)
+      newName = await getNewName({ ...options, images, content, videoPrompt, relativeFilePath })
+      if (!newName) return
+    }
 
     if (dryRun) {
       logger.success(`[dry-run] Would rename: ${relativeFilePath} -> ${path.join(path.dirname(relativeFilePath), newName + ext)}`)
@@ -107,9 +120,10 @@ module.exports = async options => {
     const relativeNewFilePath = path.join(path.dirname(relativeFilePath), newFileName)
     logger.success(`Renamed: ${relativeFilePath} -> ${relativeNewFilePath}`)
 
-    // Record in the manifest so future runs skip this content.
+    // Record in the manifest so future runs skip this exact file. Note we store
+    // the pre-collision base name (newName) so duplicates reuse a stable name.
     if (manifest && fileHash) {
-      manifest.add({ hash: fileHash, newName: newFileName, originalName: fileName })
+      manifest.add({ hash: fileHash, absPath: path.resolve(path.dirname(filePath), newFileName), newName, originalName: fileName })
       await manifest.save()
     }
   } catch (err) {

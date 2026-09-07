@@ -39,14 +39,19 @@ const releaseLock = async (lockPath) => {
   await fs.rm(lockPath, { force: true }).catch(() => {})
 }
 
-// The manifest maps a content hash -> details of the rename we already did.
-// Keying by content hash (not path) means a renamed file is still recognised
-// on the next run, so we never re-process (and re-mangle) it.
+// The manifest tracks which files have already been named so re-runs are
+// idempotent. Entries are keyed by "<hash>:<absolutePath>" so the SAME file at
+// the SAME path is skipped on re-run, while identical content at a DIFFERENT
+// path is still processed (duplicates get renamed too). A secondary byHash
+// index lets us reuse the already-derived name for duplicate content without
+// calling the model again.
+const entryKey = (hash, absPath) => `${hash}:${absPath}`
+
 const createManifest = async ({ manifestFile } = {}) => {
   const filePath = manifestFile ? path.resolve(manifestFile) : DEFAULT_MANIFEST
   const lockPath = `${filePath}.lock`
 
-  let data = { version: 1, entries: {} }
+  let data = { version: 2, entries: {} }
   try {
     const raw = await fs.readFile(filePath, 'utf8')
     const parsed = JSON.parse(raw)
@@ -57,16 +62,30 @@ const createManifest = async ({ manifestFile } = {}) => {
     // no manifest yet (first run) or unreadable -> start fresh
   }
 
+  // Build an in-memory hash -> newName index from existing entries so we can
+  // reuse a name for duplicate content (works for both v1 and v2 entries).
+  const byHash = {}
+  for (const [key, entry] of Object.entries(data.entries)) {
+    const hash = key.includes(':') ? key.slice(0, key.indexOf(':')) : key
+    if (entry && entry.newName && byHash[hash] === undefined) {
+      byHash[hash] = entry.newName
+    }
+  }
+
   return {
     filePath,
-    has: (hash) => Boolean(data.entries[hash]),
-    get: (hash) => data.entries[hash],
-    add: ({ hash, newName, originalName }) => {
-      data.entries[hash] = {
+    // A specific file (hash at this exact path) has been processed before.
+    hasPath: (hash, absPath) => Boolean(data.entries[entryKey(hash, absPath)]),
+    // Any file with this content hash has been processed (returns its name).
+    getByHash: (hash) => byHash[hash],
+    add: ({ hash, absPath, newName, originalName }) => {
+      data.entries[entryKey(hash, absPath)] = {
         newName,
         originalName,
+        path: absPath,
         processedAt: new Date().toISOString()
       }
+      if (byHash[hash] === undefined) byHash[hash] = newName
     },
     save: async () => {
       const locked = await acquireLock(lockPath).catch(() => false)
