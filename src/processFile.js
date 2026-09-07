@@ -23,7 +23,10 @@ module.exports = async options => {
     ext = path.extname(filePath).toLowerCase()
     const relativeFilePath = path.relative(inputPath, filePath)
 
-    if (fileName === '.DS_Store') return
+    if (fileName.startsWith('.')) {
+      logger.skip(`Skipping hidden: ${relativeFilePath}`)
+      return
+    }
 
     if (!isProcessableFile({ filePath })) {
       logger.skip(`Unsupported file: ${relativeFilePath}`)

@@ -157,6 +157,41 @@ test('processFile: processes a video and cleans up temp frames', async () => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
+test('processFile: skips hidden files (dotfiles)', async () => {
+  logger.reset()
+  const root = setup()
+  const file = path.join(root, '.secret.png')
+  fs.writeFileSync(file, 'img')
+  await processFile({ ...baseOptions(root), filePath: file })
+  assert.strictEqual(logger.stats.renamed, 0)
+  assert.ok(logger.stats.skipped >= 1)
+  assert.ok(fs.existsSync(file), 'hidden file should be left untouched')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('processDirectory: skips hidden files and hidden subfolders', async () => {
+  logger.reset()
+  const root = setup()
+  // visible image (should be renamed)
+  fs.writeFileSync(path.join(root, 'visible.png'), 'img')
+  // hidden file (should be skipped)
+  fs.writeFileSync(path.join(root, '.hidden.png'), 'img')
+  // hidden subfolder with a processable file inside (folder should be skipped)
+  fs.mkdirSync(path.join(root, '.git'))
+  fs.writeFileSync(path.join(root, '.git', 'inside.png'), 'img')
+
+  const manifest = await createManifest({ manifestFile: path.join(root, 'm.json') })
+  await processDirectory({
+    options: baseOptions(root, { manifest, includeSubdirectories: true }),
+    inputPath: root
+  })
+
+  assert.strictEqual(logger.stats.renamed, 1, 'only the visible file should be renamed')
+  assert.ok(fs.existsSync(path.join(root, '.hidden.png')), 'hidden file untouched')
+  assert.ok(fs.existsSync(path.join(root, '.git', 'inside.png')), 'hidden folder not descended into')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
 test('cleanup module cache', () => {
   delete require.cache[gmrPath]
   delete require.cache[cpPath]
