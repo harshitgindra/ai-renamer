@@ -30,6 +30,7 @@ module.exports = {
   skip: (message) => { stats.skipped++; write('SKIP', message) },
   warn: (message) => write('WARN', message),
   error: (message) => { stats.errors++; write('ERROR', message) },
+  progress: (current, total, message) => write('INFO', `[${current}/${total}] ${message}`),
   stats,
   reset: () => {
     stats.renamed = 0

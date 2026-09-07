@@ -6,7 +6,7 @@ const logger = require('./logger')
 const processFile = require('./processFile')
 const chooseModel = require('./chooseModel')
 const { createManifest } = require('./manifest')
-const processDirectory = require('./processDirectory')
+const { collectFiles } = require('./processDirectory')
 
 const toBool = (value) =>
   value === true || String(value).toLowerCase() === 'true'
@@ -86,8 +86,6 @@ module.exports = async ({
     logger.info(`Manifest: ${manifest.filePath}`)
     if (force) logger.info('Force: re-processing all files (ignoring manifest)')
 
-    logger.info('--------------------------------------------------')
-
     const stats = await fs.stat(inputPath)
 
     // Ensure we can write to the target before doing any heavy work.
@@ -118,8 +116,20 @@ module.exports = async ({
     }
 
     if (stats.isDirectory()) {
-      await processDirectory({ options, inputPath })
+      const files = await collectFiles({ options, inputPath })
+      const total = files.length
+      logger.info(`Found ${total} candidate file(s) to process`)
+      logger.info('--------------------------------------------------')
+
+      let index = 0
+      for (const filePath of files) {
+        index++
+        const remaining = total - index
+        logger.progress(index, total, `Processing: ${path.relative(inputPath, filePath)} (remaining: ${remaining})`)
+        await processFile({ ...options, filePath })
+      }
     } else if (stats.isFile()) {
+      logger.progress(1, 1, `Processing: ${path.basename(inputPath)} (remaining: 0)`)
       await processFile({ ...options, filePath: inputPath })
     }
 

@@ -2,33 +2,54 @@ const path = require('path')
 const fs = require('fs').promises
 
 const logger = require('./logger')
-const processFile = require('./processFile')
 
-const processDirectory = async ({ options, inputPath }) => {
-  try {
-    const files = await fs.readdir(inputPath)
-    for (const file of files) {
+// Phase 1: walk the tree and collect the candidate file paths, applying the
+// hidden-file, symlink, and subdirectory rules. Returns an array of absolute
+// file paths so callers can know the total up front (for progress logging).
+const collectFiles = async ({ options, inputPath }) => {
+  const collected = []
+
+  const walk = async (dir) => {
+    let entries
+    try {
+      entries = await fs.readdir(dir)
+    } catch (err) {
+      logger.error(err.message)
+      return
+    }
+
+    for (const entry of entries) {
       // Skip hidden files and folders (dotfiles like .git, .DS_Store, etc.)
-      if (file.startsWith('.')) {
-        logger.skip(`Skipping hidden: ${path.relative(options.inputPath || inputPath, path.join(inputPath, file))}`)
+      if (entry.startsWith('.')) {
+        logger.skip(`Skipping hidden: ${path.relative(inputPath, path.join(dir, entry))}`)
         continue
       }
-      const filePath = path.join(inputPath, file)
-      // lstat (not stat) so we don't follow symlinks into loops.
-      const fileStats = await fs.lstat(filePath)
-      if (fileStats.isSymbolicLink()) {
-        logger.skip(`Skipping symlink: ${path.relative(options.inputPath || inputPath, filePath)}`)
+
+      const entryPath = path.join(dir, entry)
+      let stats
+      try {
+        // lstat (not stat) so we don't follow symlinks into loops.
+        stats = await fs.lstat(entryPath)
+      } catch (err) {
+        logger.warn(`Could not stat ${path.relative(inputPath, entryPath)}: ${err.message}`)
         continue
       }
-      if (fileStats.isFile()) {
-        await processFile({ ...options, filePath })
-      } else if (fileStats.isDirectory() && options.includeSubdirectories) {
-        await processDirectory({ options, inputPath: filePath })
+
+      if (stats.isSymbolicLink()) {
+        logger.skip(`Skipping symlink: ${path.relative(inputPath, entryPath)}`)
+        continue
+      }
+
+      if (stats.isFile()) {
+        collected.push(entryPath)
+      } else if (stats.isDirectory() && options.includeSubdirectories) {
+        await walk(entryPath)
       }
     }
-  } catch (err) {
-    logger.error(err.message)
   }
+
+  await walk(inputPath)
+  return collected
 }
 
-module.exports = processDirectory
+module.exports = { collectFiles }
