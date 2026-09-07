@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# run-renamer.sh — safe launcher for ai-renamer (local-only)
+# run.sh — safe launcher for ai-renamer (local-only)
 #
 # Handles prerequisites (Node.js, npm deps, ffmpeg), verifies the local
 # model server is reachable, and runs the renamer. Safe to re-run: it only
 # installs what is missing and never touches the internet for model calls.
 #
 # Usage:
-#   ./run-renamer.sh /path/to/folder [extra ai-renamer flags...]
+#   ./run.sh /path/to/folder [extra ai-renamer flags...]
 #
 # Environment overrides:
 #   PROVIDER   ollama | lm-studio         (default: lm-studio)
@@ -39,15 +39,15 @@ die() { log "ERROR: $*"; exit 1; }
 
 usage() {
   cat <<'USAGE'
-run-renamer.sh — safe launcher for ai-renamer (local-only)
+run.sh — safe launcher for ai-renamer (local-only)
 
 Handles prerequisites (Node.js, npm deps, ffmpeg), verifies the local model
 server is reachable, then runs the renamer. Safe to re-run: it only installs
 what is missing and never contacts the internet for model calls.
 
 USAGE:
-  ./run-renamer.sh /path/to/folder [extra ai-renamer flags...]
-  ./run-renamer.sh -h | --help
+  ./run.sh /path/to/folder [extra ai-renamer flags...]
+  ./run.sh -h | --help
 
 ARGUMENTS:
   /path/to/folder    File or folder to process (required)
@@ -83,22 +83,22 @@ ENVIRONMENT OVERRIDES:
 
 EXAMPLES:
   # Basic run against LM Studio (default provider)
-  ./run-renamer.sh ~/Documents/inbox
+  ./run.sh ~/Documents/inbox
 
   # Preview only, no files renamed
-  DRY_RUN=1 ./run-renamer.sh ~/Documents/inbox
+  DRY_RUN=1 ./run.sh ~/Documents/inbox
 
   # Use Ollama with a specific model and recurse into subfolders
-  PROVIDER=ollama MODEL=gemma3:4b ./run-renamer.sh ~/Documents/inbox --include-subdirectories
+  PROVIDER=ollama MODEL=gemma3:4b ./run.sh ~/Documents/inbox --include-subdirectories
 
   # Forward naming flags: snake_case names, max 25 chars, Turkish output
-  ./run-renamer.sh ~/Documents/inbox --case=snakeCase --chars=25 --language=Turkish
+  ./run.sh ~/Documents/inbox --case=snakeCase --chars=25 --language=Turkish
 
   # Re-process everything, ignoring the manifest
-  ./run-renamer.sh ~/Documents/inbox --force
+  ./run.sh ~/Documents/inbox --force
 
   # Custom server port and log directory
-  BASE_URL=http://127.0.0.1:1235 LOG_DIR=/var/log/ai-renamer ./run-renamer.sh ~/Documents/inbox
+  BASE_URL=http://127.0.0.1:1235 LOG_DIR=/var/log/ai-renamer ./run.sh ~/Documents/inbox
 USAGE
 }
 
