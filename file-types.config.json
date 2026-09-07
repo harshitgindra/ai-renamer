@@ -1,5 +1,5 @@
 {
-  "_comment": "ai-renamer file type config. Only extensions listed under 'process' are renamed; everything else is skipped unless added to 'additionalExtensions'. Anything in 'ignoreExtensions' is always skipped (takes precedence).",
+  "_comment": "ai-renamer file type config. Only extensions listed under 'process' are renamed; everything else is skipped unless added to 'additionalExtensions'. 'ignoreExtensions' (by extension), 'ignoreNames' (exact filename, case-insensitive) and 'ignorePatterns' (glob, supports * and ?) are always skipped and take precedence.",
   "process": {
     "microsoft": [
       ".doc", ".docx", ".dot", ".dotx", ".docm",
@@ -17,5 +17,33 @@
     ]
   },
   "additionalExtensions": [],
-  "ignoreExtensions": []
+  "ignoreExtensions": [],
+  "ignoreNames": [
+    "thumbs.db",
+    "desktop.ini",
+    "license",
+    "readme",
+    "changelog",
+    "makefile",
+    "dockerfile",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "composer.json",
+    "requirements.txt",
+    "robots.txt",
+    "sitemap.xml",
+    "manifest.json",
+    "favicon.ico",
+    "index.html",
+    "index.htm"
+  ],
+  "ignorePatterns": [
+    "readme.*",
+    "license.*",
+    "changelog.*",
+    "index.*",
+    "favicon.*"
+  ]
 }
+

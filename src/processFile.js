@@ -1,5 +1,6 @@
 const os = require('os')
 const path = require('path')
+const fs = require('fs').promises
 const { v4: uuidv4 } = require('uuid')
 
 const logger = require('./logger')
@@ -12,6 +13,7 @@ const extractFrames = require('./extractFrames')
 const readFileContent = require('./readFileContent')
 const deleteDirectory = require('./deleteDirectory')
 const isProcessableFile = require('./isProcessableFile')
+const { isIgnoredName } = require('./fileTypesConfig')
 
 module.exports = async options => {
   let framesOutputDir
@@ -28,9 +30,25 @@ module.exports = async options => {
       return
     }
 
+    if (isIgnoredName(fileName)) {
+      logger.skip(`Ignored by name/pattern: ${relativeFilePath}`)
+      return
+    }
+
     if (!isProcessableFile({ filePath })) {
       logger.skip(`Unsupported file: ${relativeFilePath}`)
       return
+    }
+
+    // Skip empty files: nothing to analyze, and they'd only yield junk names.
+    try {
+      const { size } = await fs.stat(filePath)
+      if (size === 0) {
+        logger.skip(`Empty file: ${relativeFilePath}`)
+        return
+      }
+    } catch (err) {
+      logger.warn(`Could not stat ${relativeFilePath}: ${err.message}`)
     }
 
     // Idempotency: if we've already processed this exact content, skip it so

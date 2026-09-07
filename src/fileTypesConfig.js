@@ -12,6 +12,17 @@ const normalize = (ext) => {
   return e.startsWith('.') ? e : `.${e}`
 }
 
+// Convert a simple glob (supports * and ?) into an anchored, case-insensitive
+// regex. All other regex metacharacters are escaped.
+const globToRegExp = (glob) => {
+  const escaped = String(glob)
+    .trim()
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '.*')
+    .replace(/\?/g, '.')
+  return new RegExp(`^${escaped}$`, 'i')
+}
+
 let cached = null
 
 const loadFileTypesConfig = () => {
@@ -49,8 +60,35 @@ const loadFileTypesConfig = () => {
   // ignore list always wins
   for (const ext of ignore) allowed.delete(ext)
 
-  cached = { allowed, ignore }
+  // Exact filenames to ignore (case-insensitive).
+  const ignoreNames = new Set()
+  for (const name of Array.isArray(raw.ignoreNames) ? raw.ignoreNames : []) {
+    if (name) ignoreNames.add(String(name).trim().toLowerCase())
+  }
+
+  // Glob patterns to ignore (case-insensitive).
+  const ignorePatterns = []
+  for (const pattern of Array.isArray(raw.ignorePatterns) ? raw.ignorePatterns : []) {
+    if (pattern) {
+      try {
+        ignorePatterns.push(globToRegExp(pattern))
+      } catch (err) {
+        logger.warn(`Invalid ignore pattern '${pattern}' (${err.message})`)
+      }
+    }
+  }
+
+  cached = { allowed, ignore, ignoreNames, ignorePatterns }
   return cached
 }
 
-module.exports = { loadFileTypesConfig, normalize, CONFIG_PATH }
+// True when a filename should be ignored by exact-name or glob-pattern match.
+const isIgnoredName = (fileName) => {
+  if (!fileName) return false
+  const name = String(fileName).toLowerCase()
+  const { ignoreNames, ignorePatterns } = loadFileTypesConfig()
+  if (ignoreNames.has(name)) return true
+  return ignorePatterns.some(re => re.test(name))
+}
+
+module.exports = { loadFileTypesConfig, normalize, globToRegExp, isIgnoredName, CONFIG_PATH }

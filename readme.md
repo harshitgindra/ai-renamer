@@ -146,17 +146,24 @@ Which files get processed is controlled by `file-types.config.json` at the repos
 ```json
 {
   "process": {
-    "microsoft": [".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"],
+    "microsoft": [".doc", ".docx", ".xlsx", ".pptx"],
     "pdf": [".pdf"],
-    "images": [".jpg", ".jpeg", ".png", ".gif", ".webp"]
+    "images": [".jpg", ".jpeg", ".png", ".gif", ".webp"],
+    "videos": [".mp4", ".mov", ".mkv"]
   },
   "additionalExtensions": [],
-  "ignoreExtensions": []
+  "ignoreExtensions": [],
+  "ignoreNames": ["package.json", "Thumbs.db", "Dockerfile"],
+  "ignorePatterns": ["readme.*", "index.*", "favicon.*"]
 }
 ```
 
 - `additionalExtensions`: add any extra extensions you want processed (e.g. `".txt"`)
-- `ignoreExtensions`: always skipped — takes precedence over everything else
+- `ignoreExtensions`: extensions always skipped — takes precedence over everything else
+- `ignoreNames`: exact filenames always skipped, case-insensitive (e.g. `package.json`, `Thumbs.db`, `Dockerfile`). Ships with sensible defaults for OS cruft and common project files.
+- `ignorePatterns`: glob patterns always skipped, case-insensitive; supports `*` (any characters) and `?` (single character), e.g. `readme.*`, `index.*`, `favicon.*`
+
+In addition to the config, the tool always skips **hidden files and folders** (names starting with `.`), **symlinks**, and **empty (zero-byte) files**.
 
 ## Params
 

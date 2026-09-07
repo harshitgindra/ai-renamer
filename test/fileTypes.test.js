@@ -65,3 +65,38 @@ test('file-types.config.json includes videos, microsoft, pdf, images', () => {
 test('temp dir helper sanity (os.tmpdir is absolute)', () => {
   assert.ok(path.isAbsolute(os.tmpdir()))
 })
+
+test('globToRegExp: matches * and ? wildcards, escapes dots', () => {
+  const { globToRegExp } = require('../src/fileTypesConfig')
+  assert.ok(globToRegExp('readme.*').test('readme.md'))
+  assert.ok(globToRegExp('readme.*').test('README.TXT')) // case-insensitive
+  assert.ok(globToRegExp('index.*').test('index.html'))
+  assert.ok(!globToRegExp('index.*').test('myindex.html')) // anchored
+  assert.ok(globToRegExp('file?.png').test('file1.png'))
+  assert.ok(!globToRegExp('file?.png').test('file10.png'))
+  // dot is literal, not "any char"
+  assert.ok(!globToRegExp('a.b').test('axb'))
+})
+
+test('isIgnoredName: exact names (case-insensitive) are ignored', () => {
+  const { isIgnoredName } = require('../src/fileTypesConfig')
+  assert.strictEqual(isIgnoredName('package.json'), true)
+  assert.strictEqual(isIgnoredName('PACKAGE.JSON'), true)
+  assert.strictEqual(isIgnoredName('Thumbs.db'), true)
+  assert.strictEqual(isIgnoredName('Dockerfile'), true)
+})
+
+test('isIgnoredName: glob patterns are ignored', () => {
+  const { isIgnoredName } = require('../src/fileTypesConfig')
+  assert.strictEqual(isIgnoredName('readme.md'), true)
+  assert.strictEqual(isIgnoredName('LICENSE.txt'), true)
+  assert.strictEqual(isIgnoredName('index.html'), true)
+  assert.strictEqual(isIgnoredName('favicon.ico'), true)
+})
+
+test('isIgnoredName: normal document names are NOT ignored', () => {
+  const { isIgnoredName } = require('../src/fileTypesConfig')
+  assert.strictEqual(isIgnoredName('quarterly-report.pdf'), false)
+  assert.strictEqual(isIgnoredName('vacation.png'), false)
+  assert.strictEqual(isIgnoredName(''), false)
+})

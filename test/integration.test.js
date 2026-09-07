@@ -192,6 +192,31 @@ test('processDirectory: skips hidden files and hidden subfolders', async () => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
+test('processFile: skips files ignored by name/pattern before extension check (readme.pdf)', async () => {
+  logger.reset()
+  const root = setup()
+  // .pdf is processable, but "readme.*" is an ignore pattern -> must be skipped
+  const file = path.join(root, 'readme.pdf')
+  fs.writeFileSync(file, '%PDF-1.4 fake')
+  await processFile({ ...baseOptions(root), filePath: file })
+  assert.strictEqual(logger.stats.renamed, 0)
+  assert.ok(logger.stats.skipped >= 1)
+  assert.ok(fs.existsSync(file), 'ignored-by-name file should be untouched')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('processFile: skips empty (zero-byte) files', async () => {
+  logger.reset()
+  const root = setup()
+  const file = path.join(root, 'empty.png')
+  fs.writeFileSync(file, '')
+  await processFile({ ...baseOptions(root), filePath: file })
+  assert.strictEqual(logger.stats.renamed, 0)
+  assert.ok(logger.stats.skipped >= 1)
+  assert.ok(fs.existsSync(file), 'empty file should be untouched')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
 test('cleanup module cache', () => {
   delete require.cache[gmrPath]
   delete require.cache[cpPath]
