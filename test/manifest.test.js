@@ -58,6 +58,31 @@ test('manifest: reads legacy v1 entries for name reuse', async () => {
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
 })
 
+test('manifest: legacy v1 entries are treated as already processed (idempotent re-run)', async () => {
+  const file = tmpManifest()
+  // simulate an old v1 manifest keyed purely by hash (no path in the key)
+  fs.writeFileSync(file, JSON.stringify({
+    version: 1,
+    entries: { legacyhash: { newName: 'oldname', originalName: 'x.pdf' } }
+  }))
+  const m = await createManifest({ manifestFile: file })
+  // hash-only fallback: the file is considered processed regardless of path,
+  // so a re-run after upgrading to v2 won't re-analyze/rename it.
+  assert.strictEqual(m.hasPath('legacyhash', '/anywhere/x.pdf'), true)
+  // unknown hashes are still not processed
+  assert.strictEqual(m.hasPath('unknownhash', '/anywhere/y.pdf'), false)
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: v2 entries still require the same path (duplicates get processed)', async () => {
+  const file = tmpManifest()
+  const m = await createManifest({ manifestFile: file })
+  m.add({ hash: 'v2', absPath: '/folderA/file.pdf', newName: 'invoice', originalName: 'file.pdf' })
+  assert.strictEqual(m.hasPath('v2', '/folderA/file.pdf'), true)
+  assert.strictEqual(m.hasPath('v2', '/folderB/file.pdf'), false)
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
 test('manifest: corrupt file is tolerated (starts fresh)', async () => {
   const file = tmpManifest()
   fs.writeFileSync(file, 'not-json{{{')

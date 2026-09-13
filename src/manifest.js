@@ -64,9 +64,18 @@ const createManifest = async ({ manifestFile } = {}) => {
 
   // Build an in-memory hash -> newName index from existing entries so we can
   // reuse a name for duplicate content (works for both v1 and v2 entries).
+  //
+  // We also track "legacy" hashes: entries from a v1 manifest were keyed by
+  // content hash ALONE (no path). Those entries can't be matched by the v2
+  // "<hash>:<absPath>" key, so without special handling every previously
+  // processed file would be re-analyzed and renamed again on the next run.
+  // We treat a legacy hash as "already processed anywhere" so old manifests
+  // stay idempotent until the entry is rewritten in v2 form.
   const byHash = {}
+  const legacyHashes = new Set()
   for (const [key, entry] of Object.entries(data.entries)) {
     const hash = key.includes(':') ? key.slice(0, key.indexOf(':')) : key
+    if (!key.includes(':')) legacyHashes.add(hash)
     if (entry && entry.newName && byHash[hash] === undefined) {
       byHash[hash] = entry.newName
     }
@@ -75,7 +84,10 @@ const createManifest = async ({ manifestFile } = {}) => {
   return {
     filePath,
     // A specific file (hash at this exact path) has been processed before.
-    hasPath: (hash, absPath) => Boolean(data.entries[entryKey(hash, absPath)]),
+    // Falls back to a hash-only match for legacy v1 entries (which had no path)
+    // so upgrading the tool doesn't force a full re-process of everything.
+    hasPath: (hash, absPath) =>
+      Boolean(data.entries[entryKey(hash, absPath)]) || legacyHashes.has(hash),
     // Any file with this content hash has been processed (returns its name).
     getByHash: (hash) => byHash[hash],
     add: ({ hash, absPath, newName, originalName }) => {
