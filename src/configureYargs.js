@@ -5,6 +5,7 @@ const fs = require('fs').promises
 const { hideBin } = require('yargs/helpers')
 
 const logger = require('./logger')
+const { validateBaseUrl } = require('./endpointSecurity')
 
 const CONFIG_FILE = path.join(os.homedir(), 'ai-renamer.json')
 
@@ -18,11 +19,14 @@ const loadConfig = async () => {
 }
 
 const saveConfig = async ({ config }) => {
-  await fs.writeFile(CONFIG_FILE, JSON.stringify(config, null, 2), { mode: 0o600 })
+  const temporaryFile = `${CONFIG_FILE}.${process.pid}.tmp`
+  await fs.writeFile(temporaryFile, JSON.stringify(config, null, 2), { mode: 0o600 })
   try {
-    await fs.chmod(CONFIG_FILE, 0o600)
+    await fs.chmod(temporaryFile, 0o600)
+    await fs.rename(temporaryFile, CONFIG_FILE)
   } catch (err) {
-    // ignore chmod failures (e.g. unsupported filesystem)
+    await fs.rm(temporaryFile, { force: true }).catch(() => {})
+    throw err
   }
 }
 
@@ -44,6 +48,10 @@ module.exports = async () => {
       alias: 'a',
       type: 'string',
       description: 'Set the API key if you\'re using openai as provider'
+    })
+    .option('clear-api-key', {
+      type: 'boolean',
+      description: 'Remove the saved API key from the local config'
     })
     .option('base-url', {
       alias: 'u',
@@ -119,13 +127,21 @@ module.exports = async () => {
   }
 
   if (argv['api-key']) {
-    logger.warn('API key will be stored in plain text at ~/ai-renamer.json')
+    logger.warn('Avoid passing API keys as CLI arguments; prefer OPENAI_API_KEY')
     config.defaultApiKey = argv['api-key']
     configChanged = true
   }
 
+  if (argv['clear-api-key']) {
+    delete config.defaultApiKey
+    configChanged = true
+  }
+
+  if (process.env.OPENAI_API_KEY && !argv['clear-api-key']) config.defaultApiKey = process.env.OPENAI_API_KEY
+
   if (argv['base-url']) {
-    config.defaultBaseURL = argv['base-url']
+    const provider = argv.provider || config.defaultProvider || 'ollama'
+    config.defaultBaseURL = validateBaseUrl(argv['base-url'], { provider })
     configChanged = true
   }
 
@@ -165,7 +181,9 @@ module.exports = async () => {
   }
 
   if (configChanged) {
-    await saveConfig({ config })
+    const safeConfig = { ...config }
+    if (process.env.OPENAI_API_KEY) delete safeConfig.defaultApiKey
+    await saveConfig({ config: safeConfig })
   }
 
   return { argv, config }

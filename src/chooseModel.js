@@ -1,12 +1,20 @@
 const axios = require('axios')
+const { validateBaseUrl } = require('./endpointSecurity')
+
+const MODEL_LIST_TIMEOUT = 10000
+const MAX_RESPONSE_BYTES = 256 * 1024
 const logger = require('./logger')
 
-const ollamaApis = async ({ baseURL }) => {
+const ollamaApis = async ({ baseURL, provider }) => {
   try {
+    baseURL = validateBaseUrl(baseURL, { provider: provider || 'ollama' })
     const apiResult = await axios({
       data: {},
       method: 'get',
-      url: `${baseURL}/api/tags`
+      url: `${baseURL}/api/tags`,
+      timeout: MODEL_LIST_TIMEOUT,
+      maxContentLength: MAX_RESPONSE_BYTES,
+      maxBodyLength: MAX_RESPONSE_BYTES
     })
 
     return apiResult.data.models
@@ -15,12 +23,16 @@ const ollamaApis = async ({ baseURL }) => {
   }
 }
 
-const lmStudioApis = async ({ baseURL }) => {
+const lmStudioApis = async ({ baseURL, provider }) => {
   try {
+    baseURL = validateBaseUrl(baseURL, { provider: provider || 'lm-studio' })
     const apiResult = await axios({
       data: {},
       method: 'get',
-      url: `${baseURL}/v1/models`
+      url: `${baseURL}/v1/models`,
+      timeout: MODEL_LIST_TIMEOUT,
+      maxContentLength: MAX_RESPONSE_BYTES,
+      maxBodyLength: MAX_RESPONSE_BYTES
     })
 
     return apiResult.data.data

@@ -7,6 +7,7 @@ const processFile = require('./processFile')
 const chooseModel = require('./chooseModel')
 const { createManifest } = require('./manifest')
 const { collectFiles } = require('./processDirectory')
+const { validateBaseUrl, isPrivateHost } = require('./endpointSecurity')
 
 const toBool = (value) =>
   value === true || String(value).toLowerCase() === 'true'
@@ -44,7 +45,7 @@ module.exports = async ({
     const provider = defaultProvider || 'ollama'
     logger.info(`Provider: ${provider}`)
 
-    const apiKey = defaultApiKey
+    const apiKey = process.env.OPENAI_API_KEY || defaultApiKey
     if (apiKey) {
       logger.info('API key: **********')
     }
@@ -57,7 +58,12 @@ module.exports = async ({
     } else if (provider === 'openai' && !baseURL) {
       baseURL = 'https://api.openai.com'
     }
-    logger.info(`Base URL: ${baseURL}`)
+    const safeBaseUrl = new URL(validateBaseUrl(baseURL, { provider }))
+    if (provider !== 'openai' && !isPrivateHost(safeBaseUrl.hostname)) {
+      logger.warn(`Remote model endpoint: file contents and images will be sent to ${safeBaseUrl.origin}; prefer localhost to keep data on this device`)
+    }
+    logger.info(`Base URL: ${safeBaseUrl.origin}`)
+    baseURL = safeBaseUrl.toString().replace(/\/$/, '')
 
     const model = defaultModel || await chooseModel({ baseURL, provider })
     logger.info(`Model: ${model}`)

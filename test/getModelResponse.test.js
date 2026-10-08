@@ -16,7 +16,11 @@ const startServer = (handler) => new Promise(resolve => {
 
 test('getModelResponse: ollama returns response and sends deterministic opts', async () => {
   let received
+  let requestHeaders
+  let requestPath
   const { server, baseURL } = await startServer((req, res) => {
+    requestHeaders = req.headers
+    requestPath = req.url
     let body = ''
     req.on('data', c => { body += c })
     req.on('end', () => {
@@ -29,6 +33,8 @@ test('getModelResponse: ollama returns response and sends deterministic opts', a
   assert.strictEqual(result, 'my-file')
   assert.strictEqual(received.options.temperature, 0)
   assert.strictEqual(received.options.seed, 42)
+  assert.strictEqual(requestPath, '/api/generate')
+  assert.ok(Number(requestHeaders['content-length']) < 1024 * 1024)
   server.close()
 })
 

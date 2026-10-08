@@ -1,42 +1,42 @@
 const fs = require('fs')
 const axios = require('axios')
 
-const REQUEST_TIMEOUT = 120000 // 2 minutes
+const REQUEST_TIMEOUT = 120000 // Keep local model cold-start allowance.
 const MAX_RETRIES = 3
+const MAX_RESPONSE_BYTES = 1024 * 1024
+const MAX_REQUEST_BYTES = 20 * 1024 * 1024
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
-// Retry transient network/5xx errors with exponential backoff. Client errors
-// (4xx) and other non-transient failures are thrown immediately.
 const requestWithRetry = async (config) => {
   let lastErr
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
-      return await axios({ timeout: REQUEST_TIMEOUT, ...config })
+      return await axios({
+        timeout: REQUEST_TIMEOUT,
+        maxContentLength: MAX_RESPONSE_BYTES,
+        maxBodyLength: config.maxBodyLength || MAX_REQUEST_BYTES,
+        ...config
+      })
     } catch (err) {
       lastErr = err
       const status = err?.response?.status
-      const isClientError = status >= 400 && status < 500
-      if (isClientError || attempt === MAX_RETRIES) break
+      const isTransient = !status || status === 408 || status === 429 || status >= 500
+      if (!isTransient || config.signal?.aborted || attempt === MAX_RETRIES) break
       await sleep(2 ** attempt * 500)
     }
   }
   throw lastErr
 }
 
-const ollamaApis = async ({ model, prompt, images, baseURL }) => {
+const ollamaApis = async ({ model, prompt, images, baseURL, signal }) => {
   try {
     const url = `${baseURL}/api/generate`
-
     const data = {
       model,
       prompt,
       stream: false,
-      // deterministic output so the same content yields the same filename
-      options: {
-        temperature: 0,
-        seed: 42
-      }
+      options: { temperature: 0, seed: 42 }
     }
 
     if (images && images.length > 0) {
@@ -50,32 +50,28 @@ const ollamaApis = async ({ model, prompt, images, baseURL }) => {
       url,
       data,
       method: 'post',
-      headers: { 'Content-Type': 'application/json' }
+      headers: { 'Content-Type': 'application/json' },
+      maxBodyLength: MAX_REQUEST_BYTES,
+      signal
     })
-
     return apiResult.data.response
   } catch (err) {
     throw new Error(err?.response?.data?.error?.message || err?.response?.data?.error || err.message)
   }
 }
 
-const openaiApis = async ({ model, prompt, images, apiKey, baseURL }) => {
+const openaiApis = async ({ model, prompt, images, apiKey, baseURL, signal }) => {
   try {
     const url = `${baseURL}/v1/chat/completions`
-
     const data = {
       model,
       stream: false,
-      // deterministic output so the same content yields the same filename
       temperature: 0,
       seed: 42
     }
-
     const messages = [{
       role: 'user',
-      content: [
-        { type: 'text', text: prompt }
-      ]
+      content: [{ type: 'text', text: prompt }]
     }]
 
     if (images && images.length > 0) {
@@ -89,7 +85,6 @@ const openaiApis = async ({ model, prompt, images, apiKey, baseURL }) => {
     }
 
     data.messages = messages
-
     const apiResult = await requestWithRetry({
       url,
       data,
@@ -97,9 +92,10 @@ const openaiApis = async ({ model, prompt, images, apiKey, baseURL }) => {
       headers: {
         'Content-Type': 'application/json',
         ...(apiKey && { Authorization: `Bearer ${apiKey}` })
-      }
+      },
+      maxBodyLength: MAX_REQUEST_BYTES,
+      signal
     })
-
     return apiResult.data.choices[0].message.content
   } catch (err) {
     throw new Error(err?.response?.data?.error?.message || err?.response?.data?.error || err.message)
@@ -107,17 +103,8 @@ const openaiApis = async ({ model, prompt, images, apiKey, baseURL }) => {
 }
 
 module.exports = async options => {
-  try {
-    const { provider } = options
-
-    if (provider === 'ollama') {
-      return ollamaApis(options)
-    } else if (provider === 'openai' || provider === 'lm-studio') {
-      return openaiApis(options)
-    } else {
-      throw new Error('🔴 No supported provider found')
-    }
-  } catch (err) {
-    throw new Error(err.message)
-  }
+  const { provider } = options
+  if (provider === 'ollama') return ollamaApis(options)
+  if (provider === 'openai' || provider === 'lm-studio') return openaiApis(options)
+  throw new Error('No supported provider found')
 }
