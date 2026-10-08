@@ -66,9 +66,8 @@ test('manifest: legacy v1 entries are treated as already processed (idempotent r
     entries: { legacyhash: { newName: 'oldname', originalName: 'x.pdf' } }
   }))
   const m = await createManifest({ manifestFile: file })
-  // hash-only fallback: the file is considered processed regardless of path,
-  // so a re-run after upgrading to v2 won't re-analyze/rename it.
-  assert.strictEqual(m.hasPath('legacyhash', '/anywhere/x.pdf'), true)
+  // Hash-only records cannot prove this particular path was already processed.
+  assert.strictEqual(m.hasPath('legacyhash', '/anywhere/x.pdf'), false)
   // unknown hashes are still not processed
   assert.strictEqual(m.hasPath('unknownhash', '/anywhere/y.pdf'), false)
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
@@ -118,5 +117,36 @@ test('manifest: save() does not leave a lock file behind', async () => {
   m.add({ hash: 'z', absPath: '/z', newName: 'n', originalName: 'o' })
   await m.save()
   assert.strictEqual(fs.existsSync(`${file}.lock`), false)
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: changing naming settings makes an existing entry eligible again', async () => {
+  const file = tmpManifest()
+  const original = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'kebabCase' } })
+  original.add({ hash: 'same', absPath: '/root/a.pdf', newName: 'a', originalName: 'a.pdf' })
+  await original.save()
+  const sameSettings = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'kebabCase' } })
+  const changedSettings = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'snakeCase' } })
+  assert.strictEqual(sameSettings.hasPath('same', '/root/a.pdf'), true)
+  assert.strictEqual(changedSettings.hasPath('same', '/root/a.pdf'), false)
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: legacy hash entries reuse names but do not claim every path is processed', async () => {
+  const file = tmpManifest()
+  fs.writeFileSync(file, JSON.stringify({ version: 1, entries: { legacy: { newName: 'oldname' } } }))
+  const manifest = await createManifest({ manifestFile: file })
+  assert.strictEqual(manifest.hasPath('legacy', '/another/path'), false)
+  assert.strictEqual(manifest.getByHash('legacy'), 'oldname')
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: fails if lock cannot be acquired instead of writing unlocked', async () => {
+  const file = tmpManifest()
+  const manifest = await createManifest({ manifestFile: file })
+  fs.writeFileSync(`${file}.lock`, 'owned elsewhere')
+  const start = Date.now()
+  await assert.rejects(() => manifest.save(), /Could not acquire manifest lock/)
+  assert.ok(Date.now() - start >= 4000)
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
 })

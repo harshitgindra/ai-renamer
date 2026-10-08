@@ -126,7 +126,11 @@ module.exports = async options => {
     // the pre-collision base name (newName) so duplicates reuse a stable name.
     if (manifest && fileHash) {
       manifest.add({ hash: fileHash, absPath: path.resolve(path.dirname(filePath), newFileName), newName, originalName: fileName })
-      await manifest.save()
+      try {
+        await manifest.save()
+      } catch (err) {
+        logger.error(`Rename succeeded but manifest persistence failed for ${relativeNewFilePath}: ${err.message}`)
+      }
     }
   } catch (err) {
     logger.error(err.message)

@@ -82,7 +82,7 @@ module.exports = async ({
       logger.info(`Custom Prompt: ${customPrompt}`)
     }
 
-    const manifest = await createManifest({ manifestFile })
+    const manifest = await createManifest({ manifestFile, settings: { model, provider, _case, chars, language, customPrompt } })
     logger.info(`Manifest: ${manifest.filePath}`)
     if (force) logger.info('Force: re-processing all files (ignoring manifest)')
 

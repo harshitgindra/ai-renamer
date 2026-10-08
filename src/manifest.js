@@ -3,6 +3,7 @@ const path = require('path')
 const fs = require('fs').promises
 
 const logger = require('./logger')
+const crypto = require('crypto')
 
 const DEFAULT_MANIFEST = path.join(os.homedir(), '.ai-renamer-manifest.json')
 
@@ -47,9 +48,22 @@ const releaseLock = async (lockPath) => {
 // calling the model again.
 const entryKey = (hash, absPath) => `${hash}:${absPath}`
 
-const createManifest = async ({ manifestFile } = {}) => {
+const settingsFingerprint = (settings = {}) => crypto.createHash('sha256')
+  .update(JSON.stringify({
+    model: settings.model || '',
+    provider: settings.provider || '',
+    _case: settings._case || '',
+    chars: settings.chars || 0,
+    language: settings.language || '',
+    customPrompt: settings.customPrompt || '',
+    version: 1
+  }))
+  .digest('hex')
+
+const createManifest = async ({ manifestFile, settings } = {}) => {
   const filePath = manifestFile ? path.resolve(manifestFile) : DEFAULT_MANIFEST
   const lockPath = `${filePath}.lock`
+  const fingerprint = settingsFingerprint(settings)
 
   let data = { version: 2, entries: {} }
   try {
@@ -86,8 +100,13 @@ const createManifest = async ({ manifestFile } = {}) => {
     // A specific file (hash at this exact path) has been processed before.
     // Falls back to a hash-only match for legacy v1 entries (which had no path)
     // so upgrading the tool doesn't force a full re-process of everything.
-    hasPath: (hash, absPath) =>
-      Boolean(data.entries[entryKey(hash, absPath)]) || legacyHashes.has(hash),
+    hasPath: (hash, absPath) => {
+      const entry = data.entries[entryKey(hash, absPath)]
+      if (entry) return !entry.settingsFingerprint || entry.settingsFingerprint === fingerprint
+      // Legacy hash-only records have no path or settings identity. Reuse their
+      // name for duplicate content, but do not treat every matching path as processed.
+      return false
+    },
     // Any file with this content hash has been processed (returns its name).
     getByHash: (hash) => byHash[hash],
     add: ({ hash, absPath, newName, originalName }) => {
@@ -95,12 +114,14 @@ const createManifest = async ({ manifestFile } = {}) => {
         newName,
         originalName,
         path: absPath,
-        processedAt: new Date().toISOString()
+        processedAt: new Date().toISOString(),
+        settingsFingerprint: fingerprint
       }
       if (byHash[hash] === undefined) byHash[hash] = newName
     },
     save: async () => {
       const locked = await acquireLock(lockPath).catch(() => false)
+      if (!locked) throw new Error(`Could not acquire manifest lock: ${lockPath}`)
       try {
         // Merge with any entries other processes wrote while we were running,
         // so concurrent runs don't clobber each other's data.
@@ -119,7 +140,7 @@ const createManifest = async ({ manifestFile } = {}) => {
         await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), { mode: 0o600 })
         await fs.rename(tmpPath, filePath)
       } catch (err) {
-        logger.warn(`Could not write manifest (${err.message})`)
+        throw new Error(`Could not write manifest (${err.message})`)
       } finally {
         if (locked) await releaseLock(lockPath)
       }
@@ -127,4 +148,4 @@ const createManifest = async ({ manifestFile } = {}) => {
   }
 }
 
-module.exports = { createManifest, DEFAULT_MANIFEST }
+module.exports = { createManifest, DEFAULT_MANIFEST, settingsFingerprint }
