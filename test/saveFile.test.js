@@ -76,3 +76,20 @@ test('saveFile: refuses unsupported hardlinks rather than unsafe rename fallback
 test('saveFile: returns null on missing source', async () => {
   assert.strictEqual(await saveFile({ ext: '.txt', newName: 'x', filePath: '/no/such/orig.txt' }), null)
 })
+
+test('saveFile: detects an alias to the same inode as already named', async () => {
+  const dir = mkdir()
+  const src = path.join(dir, 'Report.txt')
+  const alias = path.join(dir, 'report-alias.txt')
+  fs.writeFileSync(src, 'same file')
+  try {
+    fs.linkSync(src, alias)
+    assert.strictEqual(await saveFile({ ext: '.txt', newName: 'Report', filePath: src }), 'Report.txt')
+    assert.ok(fs.existsSync(alias))
+    assert.ok(fs.existsSync(src))
+  } catch (err) {
+    if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP'].includes(err.code)) throw err
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

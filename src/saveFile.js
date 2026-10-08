@@ -5,11 +5,17 @@ const { validateBaseName } = require('./filename')
 const logger = require('./logger')
 
 const MAX_COLLISION_ATTEMPTS = 10000
-const CASE_INSENSITIVE = process.platform === 'darwin' || process.platform === 'win32'
+const samePath = (left, right) => path.resolve(left) === path.resolve(right)
 
-const samePath = (left, right) => CASE_INSENSITIVE
-  ? path.resolve(left).toLocaleLowerCase() === path.resolve(right).toLocaleLowerCase()
-  : path.resolve(left) === path.resolve(right)
+const isSameFile = async (left, right) => {
+  try {
+    const [leftStat, rightStat] = await Promise.all([fs.stat(left), fs.stat(right)])
+    return leftStat.dev === rightStat.dev && leftStat.ino === rightStat.ino
+  } catch (err) {
+    if (['ENOENT', 'ENOTDIR'].includes(err.code)) return false
+    throw err
+  }
+}
 
 const candidateName = (baseName, ext, counter) => `${baseName}${counter ? counter : ''}${ext}`
 
@@ -21,12 +27,12 @@ const chooseTargetName = async ({ ext, newName, filePath }) => {
     maxBytes: Math.max(1, 255 - Buffer.byteLength(ext, 'utf8'))
   })
 
-  if (samePath(currentName, baseName + ext)) return currentName
+  if (samePath(currentName, baseName + ext) || await isSameFile(filePath, path.join(dir, baseName + ext))) return currentName
 
   for (let counter = 0; counter < MAX_COLLISION_ATTEMPTS; counter++) {
     const candidate = candidateName(baseName, ext, counter)
     const target = path.join(dir, candidate)
-    if (samePath(target, filePath)) return currentName
+    if (samePath(target, filePath) || await isSameFile(filePath, target)) return currentName
     try {
       await fs.lstat(target)
     } catch (err) {
@@ -68,12 +74,12 @@ const renameFile = async ({ ext, newName, filePath }) => {
     maxBytes: Math.max(1, 255 - Buffer.byteLength(ext, 'utf8'))
   })
 
-  if (samePath(currentName, baseName + ext)) return currentName
+  if (samePath(currentName, baseName + ext) || await isSameFile(filePath, path.join(dir, baseName + ext))) return currentName
 
   for (let counter = 0; counter < MAX_COLLISION_ATTEMPTS; counter++) {
     const candidate = candidateName(baseName, ext, counter)
     const destination = path.join(dir, candidate)
-    if (samePath(destination, filePath)) return currentName
+    if (samePath(destination, filePath) || await isSameFile(filePath, destination)) return currentName
     try {
       const result = await renameNoClobber({ source: filePath, destination, candidate })
       if (result) return result

@@ -7,6 +7,7 @@ const logger = require('./logger')
 const isImage = require('./isImage')
 const isVideo = require('./isVideo')
 const saveFile = require('./saveFile')
+const { chooseTargetName } = saveFile
 const hashFile = require('./hashFile')
 const getNewName = require('./getNewName')
 const extractFrames = require('./extractFrames')
@@ -107,7 +108,8 @@ module.exports = async options => {
     }
 
     if (dryRun) {
-      logger.success(`[dry-run] Would rename: ${relativeFilePath} -> ${path.join(path.dirname(relativeFilePath), newName + ext)}`)
+      const proposedName = await chooseTargetName({ ext, newName, filePath })
+      logger.preview(`Would rename: ${relativeFilePath} -> ${path.join(path.dirname(relativeFilePath), proposedName)}`)
       return
     }
 

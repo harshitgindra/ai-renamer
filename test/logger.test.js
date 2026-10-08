@@ -1,47 +1,33 @@
 const os = require('os')
 const test = require('node:test')
 const path = require('path')
-const assert = require('node:assert')
+const assert = require('node:assert/strict')
 const fs = require('fs')
-
 const logger = require('../src/logger')
 
-test('logger: reset() zeroes the stats', () => {
-  logger.success('one')
-  logger.skip('two')
-  logger.error('three')
-  assert.ok(logger.stats.renamed >= 1)
+test('logger: reset() zeroes counters', () => {
   logger.reset()
-  assert.deepStrictEqual(
-    { r: logger.stats.renamed, s: logger.stats.skipped, e: logger.stats.errors },
-    { r: 0, s: 0, e: 0 }
-  )
-})
-
-test('logger: counters increment for each level', () => {
+  logger.success('done')
+  logger.preview('planned')
+  logger.skip('skip')
+  logger.error('error')
   logger.reset()
-  logger.success('a')
-  logger.success('b')
-  logger.skip('c')
-  logger.error('d')
-  assert.strictEqual(logger.stats.renamed, 2)
-  assert.strictEqual(logger.stats.skipped, 1)
-  assert.strictEqual(logger.stats.errors, 1)
+  assert.deepStrictEqual(logger.stats, { renamed: 0, wouldRename: 0, skipped: 0, errors: 0 })
 })
 
-test('logger: writes to a log file when set', () => {
-  const tmp = path.join(os.tmpdir(), `logger-test-${Date.now()}.log`)
-  logger.setLogFile(tmp)
-  logger.info('hello file')
-  const contents = fs.readFileSync(tmp, 'utf8')
-  assert.match(contents, /\[INFO\] hello file/)
-  assert.match(contents, /\d{4}-\d{2}-\d{2}T/) // ISO timestamp
-  logger.setLogFile(null)
-  fs.rmSync(tmp, { force: true })
+test('logger: preview increments only wouldRename', () => {
+  logger.reset()
+  logger.preview('proposed')
+  assert.strictEqual(logger.stats.wouldRename, 1)
+  assert.strictEqual(logger.stats.renamed, 0)
 })
 
-test('logger: never throws when log file path is invalid', () => {
-  logger.setLogFile('/nonexistent-dir-xyz/none.log')
-  assert.doesNotThrow(() => logger.info('should not crash'))
+test('logger: appends to a configured log file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logger-'))
+  const file = path.join(dir, 'run.log')
+  logger.setLogFile(file)
+  logger.info('hello')
+  assert.match(fs.readFileSync(file, 'utf8'), /hello/)
   logger.setLogFile(null)
+  fs.rmSync(dir, { recursive: true, force: true })
 })

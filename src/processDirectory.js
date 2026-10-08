@@ -49,6 +49,7 @@ const collectFiles = async ({ options, inputPath }) => {
   }
 
   await walk(inputPath)
+  collected.sort((a, b) => a.localeCompare(b, 'en'))
   return collected
 }
 
