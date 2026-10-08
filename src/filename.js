@@ -12,7 +12,7 @@ const sanitizeFilenamePart = (value) => String(value)
   .replace(/\s+/g, ' ')
   .trim()
 
-const validateBaseName = (value, { maxChars = 20 } = {}) => {
+const validateBaseName = (value, { maxChars = 20, maxBytes = 255 } = {}) => {
   if (typeof value !== 'string') throw new TypeError('Generated filename must be text')
   const cleaned = sanitizeFilenamePart(value)
   if (!cleaned || cleaned === '.' || cleaned === '..') {
@@ -22,7 +22,13 @@ const validateBaseName = (value, { maxChars = 20 } = {}) => {
   const bounded = Array.from(cleaned).slice(0, maxChars).join('').replace(/[. ]+$/g, '')
   if (!bounded) throw new Error('Generated filename is empty after applying the character limit')
 
-  const safe = WINDOWS_RESERVED.test(bounded) ? `${bounded}_file` : bounded
+  let safe = WINDOWS_RESERVED.test(bounded) ? `${bounded}_file` : bounded
+  while (Buffer.byteLength(safe, 'utf8') > maxBytes) {
+    const points = Array.from(safe)
+    points.pop()
+    safe = points.join('').replace(/[. ]+$/g, '')
+    if (!safe) throw new Error('Generated filename exceeds the filesystem byte limit')
+  }
   if (path.basename(safe) !== safe || safe === '.' || safe === '..') {
     throw new Error('Generated filename must be a single path component')
   }

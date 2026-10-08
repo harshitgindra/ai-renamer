@@ -21,3 +21,8 @@ test('filename: never returns a path component or trailing dot', () => {
   assert.strictEqual(validateBaseName('../secret. '), 'secret')
   assert.strictEqual(validateBaseName('invoice/name'), 'invoice name')
 })
+
+test('filename: enforces UTF-8 byte bounds for multibyte text', () => {
+  const name = validateBaseName('💾'.repeat(100), { maxChars: 100, maxBytes: 31 })
+  assert.ok(Buffer.byteLength(name, 'utf8') <= 31)
+})
