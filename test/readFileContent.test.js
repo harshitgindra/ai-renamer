@@ -26,6 +26,32 @@ test('readFileContent: caps very large text at 20000 chars', async () => {
   fs.rmSync(d, { recursive: true, force: true })
 })
 
+
+test('readFileContent: rejects documents over the maximum input size before extraction', async () => {
+  const d = dir()
+  const p = path.join(d, 'oversized.pdf')
+  const handle = fs.openSync(p, 'w')
+  fs.ftruncateSync(handle, 50 * 1024 * 1024 + 1)
+  fs.closeSync(handle)
+  await assert.rejects(
+    () => readFileContent({ filePath: p }),
+    /exceeds maximum supported size/
+  )
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: rejects oversized uncompressed Office archive entries', async () => {
+  const d = dir()
+  const p = path.join(d, 'large.docx')
+  const largeXml = '<document>' + 'x'.repeat(100 * 1024 * 1024 + 1) + '</document>'
+  fs.writeFileSync(p, Buffer.from(zipSync({ 'word/document.xml': strToU8(largeXml) }, { level: 0 })))
+  await assert.rejects(
+    () => readFileContent({ filePath: p }),
+    /Office document exceeds the maximum uncompressed size limit/
+  )
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
 test('readFileContent: extracts text from a .docx', async () => {
   const d = dir()
   const p = path.join(d, 'a.docx')

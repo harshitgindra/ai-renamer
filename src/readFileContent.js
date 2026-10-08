@@ -6,6 +6,9 @@ const { unzipSync, strFromU8 } = require('fflate')
 const WordExtractor = require('word-extractor')
 
 const MAX_CHARS = 20000
+const MAX_FILE_BYTES = 50 * 1024 * 1024
+const MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+const MAX_TOTAL_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 
 const DOCX_EXTS = ['.docx', '.docm', '.dotx']
 const XLSX_EXTS = ['.xlsx', '.xlsm', '.xlsb', '.xltx']
@@ -32,7 +35,18 @@ const readTextHead = async ({ filePath }) => {
 
 // Pull visible text out of OOXML (docx/xlsx/pptx are zipped XML) using fflate.
 const extractOoxmlText = ({ buffer, ext }) => {
-  const files = unzipSync(new Uint8Array(buffer))
+  let totalUncompressedBytes = 0
+  const files = unzipSync(new Uint8Array(buffer), {
+    filter: file => {
+      if (file.originalSize > MAX_UNCOMPRESSED_BYTES) return false
+      totalUncompressedBytes += file.originalSize
+      if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) return false
+      return true
+    }
+  })
+  if (Object.values(files).some(file => !file)) {
+    throw new Error('Office document exceeds the maximum uncompressed size limit')
+  }
 
   let targets = []
   if (XLSX_EXTS.includes(ext)) {
@@ -72,6 +86,11 @@ module.exports = async ({ filePath }) => {
 
     if (UNSUPPORTED_LEGACY_EXTS.includes(ext)) {
       throw new Error(`Legacy binary format not supported for text extraction: ${ext}`)
+    }
+
+    const { size } = await fs.stat(filePath)
+    if (size > MAX_FILE_BYTES) {
+      throw new Error(`File exceeds maximum supported size of ${MAX_FILE_BYTES} bytes`)
     }
 
     let content = ''
