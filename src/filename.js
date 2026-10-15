@@ -1,6 +1,7 @@
 const path = require('path')
 const changeCase = require('./changeCase')
 
+// eslint-disable-next-line no-control-regex -- intentionally strips C0/DEL control chars
 const CONTROL_OR_INVALID = /[\x00-\x1f\x7f/\\<>:"|?*]/g
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i
 

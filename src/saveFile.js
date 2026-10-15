@@ -17,7 +17,7 @@ const isSameFile = async (left, right) => {
   }
 }
 
-const candidateName = (baseName, ext, counter) => `${baseName}${counter ? counter : ''}${ext}`
+const candidateName = (baseName, ext, counter) => `${baseName}${counter || ''}${ext}`
 
 const chooseTargetName = async ({ ext, newName, filePath }) => {
   const dir = path.dirname(filePath)

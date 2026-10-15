@@ -69,7 +69,7 @@ module.exports = async options => {
       .filter(l => l.length > 0)
     const lastLine = lines.length > 0 ? lines[lines.length - 1] : ''
 
-    const text = lastLine.replace(/^```(?:[a-z]+)?\s*|```$/gi, '').replace(/^['\"`]+|['\"`]+$/g, '')
+    const text = lastLine.replace(/^```(?:[a-z]+)?\s*|```$/gi, '').replace(/^['"`]+|['"`]+$/g, '')
     return await generateSafeFilename({ text, _case, chars })
   } catch (err) {
     logger.error(`Model error: ${err.message} (${relativeFilePath})`)

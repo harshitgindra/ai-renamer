@@ -2,7 +2,6 @@ const os = require('os')
 const path = require('path')
 const fs = require('fs').promises
 
-const logger = require('./logger')
 const crypto = require('crypto')
 
 const DEFAULT_MANIFEST = path.join(os.homedir(), '.ai-renamer-manifest.json')

@@ -88,7 +88,8 @@ test('processFile: dry-run does not rename', async () => {
   fs.writeFileSync(file, 'fakeimage')
   await processFile({ ...baseOptions(root, { dryRun: true }), filePath: file })
   assert.ok(fs.existsSync(file), 'original file should still exist in dry-run')
-  assert.strictEqual(logger.stats.renamed, 1) // logged as would-rename
+  assert.strictEqual(logger.stats.wouldRename, 1) // logged as would-rename, not renamed
+  assert.strictEqual(logger.stats.renamed, 0)
   fs.rmSync(root, { recursive: true, force: true })
 })
 

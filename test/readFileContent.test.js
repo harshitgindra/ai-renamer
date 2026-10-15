@@ -26,7 +26,6 @@ test('readFileContent: caps very large text at 20000 chars', async () => {
   fs.rmSync(d, { recursive: true, force: true })
 })
 
-
 test('readFileContent: rejects documents over the maximum input size before extraction', async () => {
   const d = dir()
   const p = path.join(d, 'oversized.pdf')
@@ -42,9 +41,14 @@ test('readFileContent: rejects documents over the maximum input size before extr
 
 test('readFileContent: rejects oversized uncompressed Office archive entries', async () => {
   const d = dir()
-  const p = path.join(d, 'large.docx')
-  const largeXml = '<document>' + 'x'.repeat(100 * 1024 * 1024 + 1) + '</document>'
-  fs.writeFileSync(p, Buffer.from(zipSync({ 'word/document.xml': strToU8(largeXml) }, { level: 0 })))
+  // Use .xlsx so extraction goes through extractOoxmlText (docx is handled by
+  // mammoth and never reaches the uncompressed-size guard). Highly compressible
+  // payload: the on-disk file stays well under the 50MB input-size cap, so
+  // extraction runs and the per-entry uncompressed-size guard (100MB) is what
+  // rejects it, not the file-size pre-check.
+  const p = path.join(d, 'large.xlsx')
+  const largeXml = '<sst>' + 'x'.repeat(100 * 1024 * 1024 + 1) + '</sst>'
+  fs.writeFileSync(p, Buffer.from(zipSync({ 'xl/sharedStrings.xml': strToU8(largeXml) })))
   await assert.rejects(
     () => readFileContent({ filePath: p }),
     /Office document exceeds the maximum uncompressed size limit/

@@ -59,15 +59,25 @@ const extractPdfText = async ({ dataBuffer }) => {
 // Pull visible text out of OOXML (docx/xlsx/pptx are zipped XML) using fflate.
 const extractOoxmlText = ({ buffer, ext }) => {
   let totalUncompressedBytes = 0
+  // fflate drops filtered-out entries from its result entirely (the key does
+  // not appear), so we can't detect a rejection by scanning the output. Track
+  // it with an explicit flag inside the filter instead.
+  let exceededSizeLimit = false
   const files = unzipSync(new Uint8Array(buffer), {
     filter: file => {
-      if (file.originalSize > MAX_UNCOMPRESSED_BYTES) return false
+      if (file.originalSize > MAX_UNCOMPRESSED_BYTES) {
+        exceededSizeLimit = true
+        return false
+      }
       totalUncompressedBytes += file.originalSize
-      if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) return false
+      if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+        exceededSizeLimit = true
+        return false
+      }
       return true
     }
   })
-  if (Object.values(files).some(file => !file)) {
+  if (exceededSizeLimit) {
     throw new Error('Office document exceeds the maximum uncompressed size limit')
   }
 
