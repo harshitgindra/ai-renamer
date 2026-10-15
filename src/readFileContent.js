@@ -33,6 +33,29 @@ const readTextHead = async ({ filePath }) => {
   }
 }
 
+// pdf-parse bundles an old pdf.js whose TrueType font-hinting interpreter logs
+// cosmetic lines like "Warning: TT: undefined function: 32" via console.log for
+// PDFs whose fonts carry hinting bytecode it doesn't implement. Text still
+// extracts fine, so we suppress those pdf.js warnings for the duration of the
+// parse to keep the renamer log clean. pdf-parse does not forward a verbosity
+// option to pdf.js, so filtering its console.log output is the version-proof fix.
+const extractPdfText = async ({ dataBuffer }) => {
+  const originalLog = console.log
+  console.log = (...args) => {
+    if (typeof args[0] === 'string' && args[0].startsWith('Warning: ')) return
+    originalLog.apply(console, args)
+  }
+  try {
+    const pdfData = await pdf(dataBuffer)
+    // Guard against a missing/empty extract (scanned or image-only PDFs): return
+    // '' so the caller's empty-content check skips the file gracefully instead
+    // of throwing on .trim() of undefined or producing a nonsense rename.
+    return (pdfData && pdfData.text ? pdfData.text : '').trim()
+  } finally {
+    console.log = originalLog
+  }
+}
+
 // Pull visible text out of OOXML (docx/xlsx/pptx are zipped XML) using fflate.
 const extractOoxmlText = ({ buffer, ext }) => {
   let totalUncompressedBytes = 0
@@ -96,8 +119,7 @@ module.exports = async ({ filePath }) => {
     let content = ''
     if (ext === '.pdf') {
       const dataBuffer = await fs.readFile(filePath)
-      const pdfData = await pdf(dataBuffer)
-      content = pdfData.text.trim()
+      content = await extractPdfText({ dataBuffer })
     } else if (DOCX_EXTS.includes(ext)) {
       const { value } = await mammoth.extractRawText({ path: filePath })
       content = (value || '').trim()
