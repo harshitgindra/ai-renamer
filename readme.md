@@ -184,7 +184,15 @@ In addition to the config, the tool always skips **hidden files and folders** (n
 
 ## Params
 
-The values of the flags will be saved to your disk when you use them. You can find the config file at `~/ai-renamer.json`. If you're using a Mac it's `/Users/your-user-name/ai-renamer.json`. Also when you set a flag you don't have to use them again. The script gets the values from this config file.
+Flags apply to the current run only. To save them as defaults for future runs, add `--save-defaults`; the defaults live in `~/ai-renamer.json` (on a Mac: `/Users/your-user-name/ai-renamer.json`) and are loaded automatically, so saved flags don't need repeating. API keys are never saved to this file — use the `OPENAI_API_KEY` environment variable instead (a key stored by an older version keeps working until you remove it with `--clear-api-key`).
+
+```bash
+# use snakeCase just for this run
+npx ai-renamer /path --case=snakeCase
+
+# make snakeCase the default for every future run
+npx ai-renamer /path --case=snakeCase --save-defaults
+```
 
 ```bash
 npx ai-renamer --help
@@ -220,6 +228,8 @@ Options:
                                                                        [boolean]
   -M, --manifest-file           Path to the processed-files manifest
                                 (default: ~/.ai-renamer-manifest.json)  [string]
+      --save-defaults           Persist the flags from this invocation as
+                                defaults in ~/ai-renamer.json          [boolean]
 ```
 
 `ai-renamer` uses `change-case` library for case styling

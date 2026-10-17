@@ -39,16 +39,48 @@ test('configureYargs: parses --include-subdirectories as boolean true', async ()
   assert.strictEqual(argv['include-subdirectories'], true)
 })
 
-test('configureYargs: persists provided flags to config', async () => {
-  const { config } = await runYargs(['/some/path', '--provider=ollama', '--chars=25'])
-  assert.strictEqual(config.defaultProvider, 'ollama')
-  assert.strictEqual(config.defaultChars, 25)
+test('configureYargs: flags apply to the run but are NOT persisted without --save-defaults', async () => {
+  backupConfig()
+  const originalArgv = process.argv
+  process.argv = ['node', 'ai-renamer', '/some/path', '--provider=ollama', '--chars=25']
+  delete require.cache[require.resolve('../src/configureYargs')]
+  const configureYargs = require('../src/configureYargs')
+  try {
+    fs.rmSync(CONFIG_FILE, { force: true })
+    const { config } = await configureYargs()
+    assert.strictEqual(config.defaultProvider, 'ollama')
+    assert.strictEqual(config.defaultChars, 25)
+    assert.strictEqual(fs.existsSync(CONFIG_FILE), false, 'config must not be written without --save-defaults')
+  } finally {
+    process.argv = originalArgv
+    restoreConfig()
+  }
+})
+
+test('configureYargs: --save-defaults persists provided flags to config', async () => {
+  backupConfig()
+  const originalArgv = process.argv
+  process.argv = ['node', 'ai-renamer', '/some/path', '--provider=ollama', '--chars=25', '--save-defaults']
+  delete require.cache[require.resolve('../src/configureYargs')]
+  const configureYargs = require('../src/configureYargs')
+  try {
+    const { config } = await configureYargs()
+    assert.strictEqual(config.defaultProvider, 'ollama')
+    assert.strictEqual(config.defaultChars, 25)
+    const onDisk = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))
+    assert.strictEqual(onDisk.defaultProvider, 'ollama')
+    assert.strictEqual(onDisk.defaultChars, 25)
+  } finally {
+    process.argv = originalArgv
+    restoreConfig()
+  }
 })
 
 test('configureYargs: --api-key is used for the run but never persisted', async () => {
   backupConfig()
   const originalArgv = process.argv
-  process.argv = ['node', 'ai-renamer', '/p', '--api-key=sk-secret', '--provider=openai']
+  // --save-defaults forces a config write; the key must be excluded even then
+  process.argv = ['node', 'ai-renamer', '/p', '--api-key=sk-secret', '--provider=openai', '--save-defaults']
   delete require.cache[require.resolve('../src/configureYargs')]
   const configureYargs = require('../src/configureYargs')
   try {
@@ -72,7 +104,7 @@ test('configureYargs: a previously stored key is preserved on save and removable
     fs.writeFileSync(CONFIG_FILE, JSON.stringify({ defaultApiKey: 'sk-old', defaultProvider: 'openai' }))
 
     // unrelated flag change -> stored key survives the rewrite
-    process.argv = ['node', 'ai-renamer', '/p', '--chars=30']
+    process.argv = ['node', 'ai-renamer', '/p', '--chars=30', '--save-defaults']
     await configureYargs()
     assert.strictEqual(JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')).defaultApiKey, 'sk-old')
 
@@ -90,7 +122,7 @@ test('configureYargs: a previously stored key is preserved on save and removable
 test('configureYargs: config file is written with 0600 permissions', async () => {
   backupConfig()
   const originalArgv = process.argv
-  process.argv = ['node', 'ai-renamer', '/some/path', '--provider=ollama']
+  process.argv = ['node', 'ai-renamer', '/some/path', '--provider=ollama', '--save-defaults']
   delete require.cache[require.resolve('../src/configureYargs')]
   const configureYargs = require('../src/configureYargs')
   try {

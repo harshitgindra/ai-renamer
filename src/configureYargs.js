@@ -112,6 +112,10 @@ module.exports = async () => {
       alias: 'M',
       type: 'string',
       description: 'Path to the processed-files manifest (default: ~/.ai-renamer-manifest.json)'
+    })
+    .option('save-defaults', {
+      type: 'boolean',
+      description: 'Persist the flags from this invocation as defaults in ~/ai-renamer.json'
     }).argv
 
   if (argv.help) {
@@ -119,6 +123,11 @@ module.exports = async () => {
     process.exit(0)
   }
 
+  // Flags apply to the current run only; they are persisted as defaults in
+  // ~/ai-renamer.json only when --save-defaults is passed, so a one-off flag
+  // (e.g. an experimental --custom-prompt) can't silently change every future
+  // run. --clear-api-key is the exception: it's an explicit config mutation.
+  let flagsProvided = false
   let configChanged = false
 
   // API keys are never written to disk: ~/ai-renamer.json is plaintext.
@@ -131,7 +140,7 @@ module.exports = async () => {
 
   if (argv.provider) {
     config.defaultProvider = argv.provider
-    configChanged = true
+    flagsProvided = true
   }
 
   if (argv['api-key']) {
@@ -149,51 +158,54 @@ module.exports = async () => {
   if (argv['base-url']) {
     const provider = argv.provider || config.defaultProvider || 'ollama'
     config.defaultBaseURL = validateBaseUrl(argv['base-url'], { provider })
-    configChanged = true
+    flagsProvided = true
   }
 
   if (argv.model) {
     config.defaultModel = argv.model
-    configChanged = true
+    flagsProvided = true
   }
 
   if (argv.frames) {
     config.defaultFrames = argv.frames
-    configChanged = true
+    flagsProvided = true
   }
 
   if (argv.case) {
     config.defaultCase = argv.case
-    configChanged = true
+    flagsProvided = true
   }
 
   if (argv.chars) {
     config.defaultChars = argv.chars
-    configChanged = true
+    flagsProvided = true
   }
 
   if (argv.language) {
     config.defaultLanguage = argv.language
-    configChanged = true
+    flagsProvided = true
   }
 
   if (argv['include-subdirectories'] !== undefined) {
     config.defaultIncludeSubdirectories = argv['include-subdirectories']
-    configChanged = true
+    flagsProvided = true
   }
 
   if (argv['custom-prompt']) {
     config.defaultCustomPrompt = argv['custom-prompt']
-    configChanged = true
+    flagsProvided = true
   }
 
-  if (configChanged) {
+  if (argv['save-defaults'] || configChanged) {
     const safeConfig = { ...config }
     // Preserve a key an older version already stored (unless cleared), but
     // never persist one that arrived via --api-key or the environment.
     if (storedApiKey && !argv['clear-api-key']) safeConfig.defaultApiKey = storedApiKey
     else delete safeConfig.defaultApiKey
     await saveConfig({ config: safeConfig })
+    if (argv['save-defaults']) logger.info(`Saved current flags as defaults in ${CONFIG_FILE}`)
+  } else if (flagsProvided) {
+    logger.info('Flags apply to this run only; add --save-defaults to persist them')
   }
 
   return { argv, config }
