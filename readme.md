@@ -193,8 +193,9 @@ Options:
       --version                 Show version number                    [boolean]
   -p, --provider                Set the provider (e.g. ollama, openai,
                                 lm-studio)                              [string]
-  -a, --api-key                 Set the API key if you're using openai as
-                                provider                                [string]
+  -a, --api-key                 Set the API key for this run if you're using
+                                openai as provider (not saved; prefer
+                                OPENAI_API_KEY)                         [string]
   -u, --base-url                Set the API base URL (e.g.
                                 http://127.0.0.1:11434 for ollama)      [string]
   -m, --model                   Set the model to use (e.g. gemma2, llama3,

@@ -45,6 +45,48 @@ test('configureYargs: persists provided flags to config', async () => {
   assert.strictEqual(config.defaultChars, 25)
 })
 
+test('configureYargs: --api-key is used for the run but never persisted', async () => {
+  backupConfig()
+  const originalArgv = process.argv
+  process.argv = ['node', 'ai-renamer', '/p', '--api-key=sk-secret', '--provider=openai']
+  delete require.cache[require.resolve('../src/configureYargs')]
+  const configureYargs = require('../src/configureYargs')
+  try {
+    const { config } = await configureYargs()
+    assert.strictEqual(config.defaultApiKey, 'sk-secret', 'key available in-memory for this run')
+    const onDisk = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))
+    assert.strictEqual(onDisk.defaultApiKey, undefined, 'key must not be written to disk')
+    assert.strictEqual(onDisk.defaultProvider, 'openai')
+  } finally {
+    process.argv = originalArgv
+    restoreConfig()
+  }
+})
+
+test('configureYargs: a previously stored key is preserved on save and removable with --clear-api-key', async () => {
+  backupConfig()
+  const originalArgv = process.argv
+  delete require.cache[require.resolve('../src/configureYargs')]
+  const configureYargs = require('../src/configureYargs')
+  try {
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify({ defaultApiKey: 'sk-old', defaultProvider: 'openai' }))
+
+    // unrelated flag change -> stored key survives the rewrite
+    process.argv = ['node', 'ai-renamer', '/p', '--chars=30']
+    await configureYargs()
+    assert.strictEqual(JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')).defaultApiKey, 'sk-old')
+
+    // explicit clear -> removed
+    process.argv = ['node', 'ai-renamer', '/p', '--clear-api-key']
+    const { config } = await configureYargs()
+    assert.strictEqual(config.defaultApiKey, undefined)
+    assert.strictEqual(JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')).defaultApiKey, undefined)
+  } finally {
+    process.argv = originalArgv
+    restoreConfig()
+  }
+})
+
 test('configureYargs: config file is written with 0600 permissions', async () => {
   backupConfig()
   const originalArgv = process.argv

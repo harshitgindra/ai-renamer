@@ -63,6 +63,9 @@ module.exports = async ({
     if (provider !== 'openai' && !isPrivateHost(safeBaseUrl.hostname)) {
       logger.warn(`Remote model endpoint: file contents and images will be sent to ${safeBaseUrl.origin}; prefer localhost to keep data on this device`)
     }
+    if (provider === 'openai' && apiKey && safeBaseUrl.hostname !== 'api.openai.com') {
+      logger.warn(`API key will be sent to ${safeBaseUrl.origin}, not api.openai.com; make sure you trust this endpoint`)
+    }
     logger.info(`Base URL: ${safeBaseUrl.origin}`)
     baseURL = safeBaseUrl.toString().replace(/\/$/, '')
 

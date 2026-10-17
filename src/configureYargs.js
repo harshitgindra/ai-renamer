@@ -47,7 +47,7 @@ module.exports = async () => {
     .option('api-key', {
       alias: 'a',
       type: 'string',
-      description: 'Set the API key if you\'re using openai as provider'
+      description: 'Set the API key for this run if you\'re using openai as provider (not saved; prefer OPENAI_API_KEY)'
     })
     .option('clear-api-key', {
       type: 'boolean',
@@ -121,15 +121,22 @@ module.exports = async () => {
 
   let configChanged = false
 
+  // API keys are never written to disk: ~/ai-renamer.json is plaintext.
+  // A key already stored by an older version keeps working (and is preserved
+  // on save) until the user removes it with --clear-api-key.
+  const storedApiKey = config.defaultApiKey
+  if (storedApiKey && !argv['clear-api-key']) {
+    logger.warn(`A plaintext API key is stored in ${CONFIG_FILE}; prefer OPENAI_API_KEY and run --clear-api-key to remove it`)
+  }
+
   if (argv.provider) {
     config.defaultProvider = argv.provider
     configChanged = true
   }
 
   if (argv['api-key']) {
-    logger.warn('Avoid passing API keys as CLI arguments; prefer OPENAI_API_KEY')
+    logger.warn('API keys passed via --api-key apply to this run only and are not saved; prefer OPENAI_API_KEY')
     config.defaultApiKey = argv['api-key']
-    configChanged = true
   }
 
   if (argv['clear-api-key']) {
@@ -182,7 +189,10 @@ module.exports = async () => {
 
   if (configChanged) {
     const safeConfig = { ...config }
-    if (process.env.OPENAI_API_KEY) delete safeConfig.defaultApiKey
+    // Preserve a key an older version already stored (unless cleared), but
+    // never persist one that arrived via --api-key or the environment.
+    if (storedApiKey && !argv['clear-api-key']) safeConfig.defaultApiKey = storedApiKey
+    else delete safeConfig.defaultApiKey
     await saveConfig({ config: safeConfig })
   }
 
