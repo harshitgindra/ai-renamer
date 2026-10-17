@@ -10,7 +10,7 @@
 #   ./run.sh /path/to/folder [extra ai-renamer flags...]
 #
 # Environment overrides:
-#   PROVIDER   ollama | lm-studio         (default: ollama)
+#   PROVIDER   ollama | lm-studio         (default: lm-studio)
 #   MODEL      model name                 (default: auto-selected)
 #   BASE_URL   local server URL           (default per provider)
 #   LOG_DIR    where run logs are written (default: ./logs)
@@ -23,7 +23,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/src/index.js"
 
 # --- config (env-overridable) ---------------------------------------------
-PROVIDER="${PROVIDER:-ollama}"
+PROVIDER="${PROVIDER:-lm-studio}"
 LOG_DIR="${LOG_DIR:-${SCRIPT_DIR}/logs}"
 DRY_RUN="${DRY_RUN:-0}"
 
@@ -75,7 +75,7 @@ FORWARDABLE ai-renamer FLAGS (appended after the path):
   authoritative flag list.
 
 ENVIRONMENT OVERRIDES:
-  PROVIDER   ollama | lm-studio          (default: ollama)
+  PROVIDER   ollama | lm-studio          (default: lm-studio)
   MODEL      model name                  (default: auto-selected)
   BASE_URL   local server URL            (default: per provider)
   LOG_DIR    directory for run logs      (default: ./logs)
@@ -125,12 +125,32 @@ command -v node >/dev/null 2>&1 || die "Node.js is not installed. Install from h
 log "Node.js: $(node -v)"
 command -v npm >/dev/null 2>&1 || die "npm is not installed."
 
-# --- prerequisite: npm dependencies (install only if missing) --------------
-if [ ! -d "${SCRIPT_DIR}/node_modules" ]; then
+# --- prerequisite: npm dependencies ----------------------------------------
+# Install when node_modules is missing, OR when a required dependency doesn't
+# resolve. The resolve check catches a clone whose node_modules predates a
+# newly added dependency (e.g. pdfjs-dist) and was never reinstalled -- which
+# otherwise fails loud only at runtime. (A plain mtime-vs-package.json check is
+# avoided here: unrelated edits like a version bump would force a needless
+# reinstall every run; npm install itself is the authority on lock drift when
+# it does run.)
+needs_install() {
+  local nm="${SCRIPT_DIR}/node_modules"
+  [ -d "${nm}" ] || { log "node_modules missing"; return 0; }
+
+  # Required deps must actually resolve from the entry point's perspective.
+  if ! ( cd "${SCRIPT_DIR}" && node -e "require.resolve('pdfjs-dist/legacy/build/pdf.mjs')" ) >/dev/null 2>&1; then
+    log "required dependency pdfjs-dist does not resolve"
+    return 0
+  fi
+
+  return 1
+}
+
+if needs_install; then
   log "Installing npm dependencies..."
   ( cd "${SCRIPT_DIR}" && npm install --no-audit --no-fund )
 else
-  log "npm dependencies present (skipping install)."
+  log "npm dependencies present and resolvable (skipping install)."
 fi
 
 # --- prerequisite: ffmpeg (warn only; only needed for videos) --------------
