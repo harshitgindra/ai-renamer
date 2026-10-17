@@ -26,7 +26,31 @@ test('readFileContent: caps very large text at 20000 chars', async () => {
   fs.rmSync(d, { recursive: true, force: true })
 })
 
-// Minimal valid single-page PDF with one line of Helvetica text.
+test('readFileContent: reads up to MAX_CHARS *characters* of multi-byte text without corruption', async () => {
+  const d = dir()
+  const p = path.join(d, 'multibyte.txt')
+  // Each U+2713 is 3 bytes in UTF-8. A byte-sized read would yield ~6666 chars
+  // and split a code point at the boundary (U+FFFD). We expect a clean
+  // 20000-character head with no replacement characters.
+  fs.writeFileSync(p, '\u2713'.repeat(20001), 'utf8')
+  const content = await readFileContent({ filePath: p })
+  assert.strictEqual(content.length, 20000)
+  assert.ok(!content.includes('\uFFFD'), 'must not contain the U+FFFD replacement char')
+  assert.strictEqual(content, '\u2713'.repeat(20000))
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: never splits a code point at the read-chunk boundary', async () => {
+  const d = dir()
+  const p = path.join(d, 'emoji.txt')
+  // 4-byte astral code points (U+1F600) crossing the 64KB internal chunk
+  // boundary must still decode cleanly.
+  fs.writeFileSync(p, '\u{1F600}'.repeat(30000), 'utf8')
+  const content = await readFileContent({ filePath: p })
+  assert.ok(!content.includes('\uFFFD'), 'must not contain the U+FFFD replacement char')
+  assert.strictEqual(Array.from(content).length, 20000)
+  fs.rmSync(d, { recursive: true, force: true })
+})
 const minimalPdf = (text) => `%PDF-1.4
 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
 2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj

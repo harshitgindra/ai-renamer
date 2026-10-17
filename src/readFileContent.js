@@ -1,5 +1,6 @@
 const path = require('path')
 const fs = require('fs').promises
+const { StringDecoder } = require('string_decoder')
 const mammoth = require('mammoth')
 const { Unzip, UnzipInflate, strFromU8 } = require('fflate')
 const WordExtractor = require('word-extractor')
@@ -20,15 +21,35 @@ const LEGACY_DOC_EXTS = ['.doc', '.dot']
 // OOXML text extractor can't read it either.
 const UNSUPPORTED_LEGACY_EXTS = ['.xls', '.xlt', '.xlsb', '.ppt', '.pps', '.pot']
 
-// Read only the first MAX_CHARS bytes of a (possibly huge) text file instead
-// of loading the whole thing into memory.
+// Read enough of a (possibly huge) text file to yield up to MAX_CHARS
+// *characters* without loading the whole thing into memory. UTF-8 code points
+// are 1-4 bytes, so a MAX_CHARS-byte buffer undercounts multi-byte text and
+// can split a code point at the boundary (producing U+FFFD). Stream bytes
+// through a StringDecoder (which buffers partial code points across reads) and
+// stop once MAX_CHARS characters are collected.
+const READ_CHUNK_BYTES = 64 * 1024
 const readTextHead = async ({ filePath }) => {
   let handle
   try {
     handle = await fs.open(filePath, 'r')
-    const buffer = Buffer.alloc(MAX_CHARS)
-    const { bytesRead } = await handle.read(buffer, 0, MAX_CHARS, 0)
-    return buffer.slice(0, bytesRead).toString('utf8')
+    const decoder = new StringDecoder('utf8')
+    const buffer = Buffer.alloc(READ_CHUNK_BYTES)
+    let out = ''
+    let charCount = 0
+    let position = 0
+    while (charCount < MAX_CHARS) {
+      const { bytesRead } = await handle.read(buffer, 0, READ_CHUNK_BYTES, position)
+      if (bytesRead === 0) break
+      position += bytesRead
+      const chunk = decoder.write(buffer.subarray(0, bytesRead))
+      out += chunk
+      // Count code points (not UTF-16 units) so astral characters still count
+      // as one each toward the MAX_CHARS character budget.
+      charCount += Array.from(chunk).length
+    }
+    out += decoder.end()
+    // Array.from respects surrogate pairs so the slice never splits one.
+    return Array.from(out).slice(0, MAX_CHARS).join('')
   } finally {
     if (handle) await handle.close()
   }
@@ -198,9 +219,11 @@ module.exports = async ({ filePath }) => {
       content = (await readTextHead({ filePath })).trim()
     }
 
-    // cap very large extractions to keep prompts reasonable
-    if (content.length > MAX_CHARS) {
-      content = content.slice(0, MAX_CHARS)
+    // cap very large extractions to keep prompts reasonable. Count code points
+    // (Array.from) so the slice never splits a surrogate pair.
+    const points = Array.from(content)
+    if (points.length > MAX_CHARS) {
+      content = points.slice(0, MAX_CHARS).join('')
     }
 
     return content
