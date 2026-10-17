@@ -119,6 +119,33 @@ test('configureYargs: a previously stored key is preserved on save and removable
   }
 })
 
+test('configureYargs: --save-defaults persists every supported flag', async () => {
+  backupConfig()
+  const originalArgv = process.argv
+  process.argv = ['node', 'ai-renamer', '/p',
+    '--provider=ollama', '--base-url=http://127.0.0.1:9999', '--model=llava:13b',
+    '--frames=5', '--case=snakeCase', '--chars=30', '--language=Turkish',
+    '--include-subdirectories', '--custom-prompt=focus on titles', '--save-defaults']
+  delete require.cache[require.resolve('../src/configureYargs')]
+  const configureYargs = require('../src/configureYargs')
+  try {
+    await configureYargs()
+    const onDisk = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))
+    assert.strictEqual(onDisk.defaultProvider, 'ollama')
+    assert.strictEqual(onDisk.defaultBaseURL, 'http://127.0.0.1:9999')
+    assert.strictEqual(onDisk.defaultModel, 'llava:13b')
+    assert.strictEqual(onDisk.defaultFrames, 5)
+    assert.strictEqual(onDisk.defaultCase, 'snakeCase')
+    assert.strictEqual(onDisk.defaultChars, 30)
+    assert.strictEqual(onDisk.defaultLanguage, 'Turkish')
+    assert.strictEqual(onDisk.defaultIncludeSubdirectories, true)
+    assert.strictEqual(onDisk.defaultCustomPrompt, 'focus on titles')
+  } finally {
+    process.argv = originalArgv
+    restoreConfig()
+  }
+})
+
 test('configureYargs: config file is written with 0600 permissions', async () => {
   backupConfig()
   const originalArgv = process.argv
