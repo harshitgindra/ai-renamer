@@ -1,4 +1,7 @@
+const os = require('os')
+const fs = require('fs')
 const http = require('http')
+const path = require('path')
 const test = require('node:test')
 const assert = require('node:assert')
 
@@ -64,6 +67,36 @@ test('getModelResponse: retries transient 500s then succeeds', async () => {
   assert.strictEqual(result, 'after-retry')
   assert.strictEqual(hits, 3)
   server.close()
+})
+
+test('getModelResponse: openai image payload declares the MIME type of each file', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gmr-'))
+  const png = path.join(dir, 'photo.PNG')
+  const jpg = path.join(dir, 'frame_001.jpg')
+  const tif = path.join(dir, 'scan.tiff')
+  fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  fs.writeFileSync(jpg, Buffer.from([0xff, 0xd8, 0xff]))
+  fs.writeFileSync(tif, Buffer.from([0x49, 0x49, 0x2a, 0x00]))
+
+  let received
+  const { server, baseURL } = await startServer((req, res) => {
+    let body = ''
+    req.on('data', c => { body += c })
+    req.on('end', () => {
+      received = JSON.parse(body)
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }))
+    })
+  })
+  await getModelResponse({ provider: 'openai', model: 'm', prompt: 'p', baseURL, images: [png, jpg, tif] })
+  const urls = received.messages[0].content
+    .filter(part => part.type === 'image_url')
+    .map(part => part.image_url.url)
+  assert.match(urls[0], /^data:image\/png;base64,/)
+  assert.match(urls[1], /^data:image\/jpeg;base64,/)
+  assert.match(urls[2], /^data:image\/tiff;base64,/)
+  server.close()
+  fs.rmSync(dir, { recursive: true, force: true })
 })
 
 test('getModelResponse: throws for unsupported provider', async () => {

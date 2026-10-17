@@ -1,4 +1,5 @@
 const fs = require('fs')
+const path = require('path')
 const axios = require('axios')
 
 const REQUEST_TIMEOUT = 120000 // Keep local model cold-start allowance.
@@ -7,6 +8,23 @@ const MAX_RESPONSE_BYTES = 1024 * 1024
 const MAX_REQUEST_BYTES = 20 * 1024 * 1024
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
+// MIME types for the image formats accepted by file-types.config.json plus
+// the .jpg frames ffmpeg extracts from videos. Endpoints can reject payloads
+// whose data: URL declares the wrong type, so derive it from the extension.
+const IMAGE_MIME_TYPES = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff'
+}
+
+const imageMimeType = (imagePath) =>
+  IMAGE_MIME_TYPES[path.extname(imagePath).toLowerCase()] || 'image/jpeg'
 
 const requestWithRetry = async (config) => {
   let lastErr
@@ -79,7 +97,7 @@ const openaiApis = async ({ model, prompt, images, apiKey, baseURL, signal }) =>
         const imageData = await fs.promises.readFile(imagePath)
         messages[0].content.push({
           type: 'image_url',
-          image_url: { url: `data:image/jpeg;base64,${imageData.toString('base64')}` }
+          image_url: { url: `data:${imageMimeType(imagePath)};base64,${imageData.toString('base64')}` }
         })
       }
     }
