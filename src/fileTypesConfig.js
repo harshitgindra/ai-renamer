@@ -23,6 +23,18 @@ const globToRegExp = (glob) => {
   return new RegExp(`^${escaped}$`, 'i')
 }
 
+// Fallbacks when file-types.config.json is missing or lacks these groups.
+// The config's process.images / process.videos lists are the single source of
+// truth for routing files to the vision (image) or frame-extraction (video)
+// pipeline — these defaults mirror the shipped config.
+const DEFAULT_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.gif', '.webp']
+const DEFAULT_VIDEO_EXTS = ['.mp4', '.avi', '.mov', '.wmv', '.flv', '.mkv', '.webm']
+
+const toExtSet = (list, fallback) => {
+  const source = Array.isArray(list) && list.length > 0 ? list : fallback
+  return new Set(source.map(normalize).filter(Boolean))
+}
+
 let cached = null
 
 const loadFileTypesConfig = () => {
@@ -78,7 +90,10 @@ const loadFileTypesConfig = () => {
     }
   }
 
-  cached = { allowed, ignore, ignoreNames, ignorePatterns }
+  const imageExts = toExtSet(process.images, DEFAULT_IMAGE_EXTS)
+  const videoExts = toExtSet(process.videos, DEFAULT_VIDEO_EXTS)
+
+  cached = { allowed, ignore, ignoreNames, ignorePatterns, imageExts, videoExts }
   return cached
 }
 

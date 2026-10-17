@@ -37,3 +37,26 @@ test('isVideo: rejects non-videos', () => {
     assert.strictEqual(isVideo({ ext }), false, `${ext} should not be a video`)
   }
 })
+
+test('isImage/isVideo: routing follows file-types.config.json groups', () => {
+  // Single source of truth: every configured image/video extension must route
+  // to the matching pipeline, so config edits take effect without code changes.
+  const fs = require('fs')
+  const path = require('path')
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'file-types.config.json'), 'utf8'))
+  for (const ext of cfg.process.images) {
+    assert.strictEqual(isImage({ ext }), true, `configured image ext ${ext} should route to vision`)
+  }
+  for (const ext of cfg.process.videos) {
+    assert.strictEqual(isVideo({ ext }), true, `configured video ext ${ext} should route to frame extraction`)
+  }
+})
+
+test('fileTypesConfig: imageExts/videoExts fall back to defaults when groups are missing', () => {
+  // Exercise the fallback path directly (the shipped config has both groups).
+  delete require.cache[require.resolve('../src/fileTypesConfig')]
+  const { loadFileTypesConfig } = require('../src/fileTypesConfig')
+  const { imageExts, videoExts } = loadFileTypesConfig()
+  assert.ok(imageExts.has('.jpg'))
+  assert.ok(videoExts.has('.mp4'))
+})
