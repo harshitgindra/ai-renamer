@@ -147,7 +147,7 @@ Flags:
 
 Because model output is also pinned to deterministic settings (`temperature: 0`, fixed `seed`), the same content produces the same filename every time.
 
-> **Important — changing naming rules requires `--force`.** The manifest only records *that* a file was named, not *which* rules produced the name. If you change the prompt, `--case`, `--chars`, `--language`, `--custom-prompt`, or the model, previously processed files will simply be **skipped** on a normal re-run. To re-apply the new rules, run once with `--force` (or delete the manifest file).
+> **Changing naming rules re-processes automatically.** Each manifest entry records a fingerprint of the settings that produced the name (model, provider, `--case`, `--chars`, `--language`, `--custom-prompt`). On a later run with different settings, previously processed files no longer match the fingerprint and are re-analyzed under the new rules — no `--force` needed. Duplicate-name reuse is scoped the same way: a name derived under old settings is never reused once the settings change. `--force` remains available to re-process everything regardless of the manifest (e.g. after editing the manifest by hand, or for entries written by very old versions that predate fingerprints).
 
 ### File Type Configuration
 
