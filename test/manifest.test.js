@@ -4,7 +4,7 @@ const path = require('path')
 const assert = require('node:assert')
 const fs = require('fs')
 
-const { createManifest } = require('../src/manifest')
+const { createManifest, SAVE_BATCH_SIZE } = require('../src/manifest')
 
 const tmpManifest = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'manifest-')), 'm.json')
 
@@ -161,6 +161,46 @@ test('manifest: names added during the current run are reusable immediately', as
   const m = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'kebabCase' } })
   m.add({ hash: 'live', absPath: '/a/x.pdf', newName: 'fresh-name', originalName: 'x.pdf' })
   assert.strictEqual(m.getByHash('live'), 'fresh-name')
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: saveIfDue batches writes until SAVE_BATCH_SIZE adds are pending', async () => {
+  const file = tmpManifest()
+  const m = await createManifest({ manifestFile: file })
+
+  for (let i = 0; i < SAVE_BATCH_SIZE - 1; i++) {
+    m.add({ hash: `h${i}`, absPath: `/a/${i}`, newName: `n${i}`, originalName: `o${i}` })
+    await m.saveIfDue()
+  }
+  assert.strictEqual(fs.existsSync(file), false, 'no write before the batch threshold')
+
+  m.add({ hash: 'last', absPath: '/a/last', newName: 'n', originalName: 'o' })
+  await m.saveIfDue()
+  assert.ok(fs.existsSync(file), 'write once the threshold is reached')
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.strictEqual(Object.keys(parsed.entries).length, SAVE_BATCH_SIZE)
+
+  // counter reset: the next add alone must not trigger another write
+  m.add({ hash: 'extra', absPath: '/a/extra', newName: 'n', originalName: 'o' })
+  await m.saveIfDue()
+  assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).entries['extra:/a/extra'], undefined)
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: flush persists pending adds and is a no-op when clean', async () => {
+  const file = tmpManifest()
+  const m = await createManifest({ manifestFile: file })
+
+  await m.flush()
+  assert.strictEqual(fs.existsSync(file), false, 'flush with nothing pending writes nothing')
+
+  m.add({ hash: 'p', absPath: '/a/p', newName: 'n', originalName: 'o' })
+  await m.flush()
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).entries['p:/a/p'])
+
+  const mtime = fs.statSync(file).mtimeMs
+  await m.flush() // clean again -> no rewrite
+  assert.strictEqual(fs.statSync(file).mtimeMs, mtime)
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
 })
 

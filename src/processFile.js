@@ -137,10 +137,12 @@ module.exports = async options => {
 
     // Record in the manifest so future runs skip this exact file. Note we store
     // the pre-collision base name (newName) so duplicates reuse a stable name.
+    // Saves are batched (every SAVE_BATCH_SIZE adds); processPath flushes the
+    // remainder at the end of the run and the SIGINT handler on interrupt.
     if (manifest && fileHash) {
       manifest.add({ hash: fileHash, absPath: path.resolve(path.dirname(filePath), newFileName), newName, originalName: fileName })
       try {
-        await manifest.save()
+        await manifest.saveIfDue()
       } catch (err) {
         logger.error(`Rename succeeded but manifest persistence failed for ${relativeNewFilePath}: ${err.message}`)
       }

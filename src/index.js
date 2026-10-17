@@ -30,8 +30,14 @@ const main = async () => {
     const manifestFile = argv['manifest-file'] || undefined
 
     logger.info('ai-renamer started')
-    const result = await processPath({ ...config, inputPath, dryRun, force, manifestFile })
-    activeManifest = result && result.manifest
+    await processPath({
+      ...config,
+      inputPath,
+      dryRun,
+      force,
+      manifestFile,
+      onManifestReady: manifest => { activeManifest = manifest }
+    })
     logger.summary()
     logger.errorSummary()
     logger.info('ai-renamer finished')
@@ -50,7 +56,7 @@ const main = async () => {
 process.on('SIGINT', async () => {
   logger.warn('Interrupted - cleaning up...')
   try {
-    if (activeManifest) await activeManifest.save()
+    if (activeManifest) await activeManifest.flush()
   } catch (err) {
     // best effort
   }

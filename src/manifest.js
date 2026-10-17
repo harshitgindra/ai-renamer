@@ -5,6 +5,7 @@ const fs = require('fs').promises
 const crypto = require('crypto')
 
 const DEFAULT_MANIFEST = path.join(os.homedir(), '.ai-renamer-manifest.json')
+const SAVE_BATCH_SIZE = 25
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -94,6 +95,40 @@ const createManifest = async ({ manifestFile, settings } = {}) => {
     }
   }
 
+  // Rewriting the full manifest after every rename is O(n^2) I/O on large
+  // runs, so adds are batched: saveIfDue() persists once SAVE_BATCH_SIZE
+  // entries are pending and flush() persists any remainder at the end of the
+  // run (and on SIGINT). save() always writes, batching aside.
+  let pendingAdds = 0
+
+  const save = async () => {
+    const locked = await acquireLock(lockPath).catch(() => false)
+    if (!locked) throw new Error(`Could not acquire manifest lock: ${lockPath}`)
+    try {
+      // Merge with any entries other processes wrote while we were running,
+      // so concurrent runs don't clobber each other's data.
+      try {
+        const raw = await fs.readFile(filePath, 'utf8')
+        const onDisk = JSON.parse(raw)
+        if (onDisk && onDisk.entries) {
+          data.entries = { ...onDisk.entries, ...data.entries }
+        }
+      } catch (err) {
+        // nothing on disk yet
+      }
+
+      // Atomic write: write to a temp file then rename into place.
+      const tmpPath = `${filePath}.${process.pid}.tmp`
+      await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), { mode: 0o600 })
+      await fs.rename(tmpPath, filePath)
+      pendingAdds = 0
+    } catch (err) {
+      throw new Error(`Could not write manifest (${err.message})`)
+    } finally {
+      if (locked) await releaseLock(lockPath)
+    }
+  }
+
   return {
     filePath,
     // A specific file (hash at this exact path) has been processed before.
@@ -117,34 +152,16 @@ const createManifest = async ({ manifestFile, settings } = {}) => {
         settingsFingerprint: fingerprint
       }
       if (byHash[hash] === undefined) byHash[hash] = newName
+      pendingAdds++
     },
-    save: async () => {
-      const locked = await acquireLock(lockPath).catch(() => false)
-      if (!locked) throw new Error(`Could not acquire manifest lock: ${lockPath}`)
-      try {
-        // Merge with any entries other processes wrote while we were running,
-        // so concurrent runs don't clobber each other's data.
-        try {
-          const raw = await fs.readFile(filePath, 'utf8')
-          const onDisk = JSON.parse(raw)
-          if (onDisk && onDisk.entries) {
-            data.entries = { ...onDisk.entries, ...data.entries }
-          }
-        } catch (err) {
-          // nothing on disk yet
-        }
-
-        // Atomic write: write to a temp file then rename into place.
-        const tmpPath = `${filePath}.${process.pid}.tmp`
-        await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), { mode: 0o600 })
-        await fs.rename(tmpPath, filePath)
-      } catch (err) {
-        throw new Error(`Could not write manifest (${err.message})`)
-      } finally {
-        if (locked) await releaseLock(lockPath)
-      }
+    save,
+    saveIfDue: async () => {
+      if (pendingAdds >= SAVE_BATCH_SIZE) await save()
+    },
+    flush: async () => {
+      if (pendingAdds > 0) await save()
     }
   }
 }
 
-module.exports = { createManifest, DEFAULT_MANIFEST, settingsFingerprint }
+module.exports = { createManifest, DEFAULT_MANIFEST, settingsFingerprint, SAVE_BATCH_SIZE }

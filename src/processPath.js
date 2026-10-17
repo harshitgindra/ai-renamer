@@ -23,6 +23,7 @@ module.exports = async ({
   dryRun,
   force,
   manifestFile,
+  onManifestReady,
   defaultCase,
   defaultModel,
   defaultChars,
@@ -89,6 +90,9 @@ module.exports = async ({
     }
 
     const manifest = await createManifest({ manifestFile, settings: { model, provider, _case, chars, language, customPrompt } })
+    // Hand the manifest to the caller before processing starts so an
+    // interrupt (SIGINT) mid-run can still flush pending entries.
+    if (onManifestReady) onManifestReady(manifest)
     logger.info(`Manifest: ${manifest.filePath}`)
     if (force) logger.info('Force: re-processing all files (ignoring manifest)')
 
@@ -137,6 +141,13 @@ module.exports = async ({
     } else if (stats.isFile()) {
       logger.progress(1, 1, `Processing: ${path.basename(inputPath)} (remaining: 0)`)
       await processFile({ ...options, filePath: inputPath })
+    }
+
+    // Persist any adds still pending from batched saving.
+    try {
+      await manifest.flush()
+    } catch (err) {
+      logger.error(`Could not persist manifest at end of run: ${err.message}`)
     }
 
     return { manifest }
