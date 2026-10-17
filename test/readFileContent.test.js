@@ -84,6 +84,42 @@ test('readFileContent: rejects oversized uncompressed Office archive entries', a
   fs.rmSync(d, { recursive: true, force: true })
 })
 
+test('readFileContent: rejects oversized entries even when zip headers lie about the size', async () => {
+  const d = dir()
+  const p = path.join(d, 'lying.xlsx')
+  const payload = '<sst>' + 'x'.repeat(100 * 1024 * 1024 + 1) + '</sst>'
+  const buf = Buffer.from(zipSync({ 'xl/sharedStrings.xml': strToU8(payload) }))
+  // The size fields in zip headers are attacker-controlled: claim 10 bytes
+  // while the entry really inflates past the 100MB limit. The guard must
+  // count ACTUAL decompressed bytes, not trust the headers.
+  // local file header: sig PK\x03\x04, uncompressed size at offset 22
+  // central directory: sig PK\x01\x02, uncompressed size at offset 24
+  const lh = buf.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+  buf.writeUInt32LE(10, lh + 22)
+  const cd = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
+  buf.writeUInt32LE(10, cd + 24)
+  fs.writeFileSync(p, buf)
+  await assert.rejects(
+    () => readFileContent({ filePath: p }),
+    /Office document exceeds the maximum uncompressed size limit/
+  )
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: ignores oversized archive entries that are not text targets', async () => {
+  const d = dir()
+  // A huge non-target entry (e.g. embedded media) must not trip the limit or
+  // even be decompressed; only text-bearing entries are read.
+  const p = path.join(d, 'media.xlsx')
+  fs.writeFileSync(p, Buffer.from(zipSync({
+    'xl/media/image1.png': strToU8('p'.repeat(100 * 1024 * 1024 + 1)),
+    'xl/sharedStrings.xml': strToU8('<sst><si><t>Payroll Summary</t></si></sst>')
+  })))
+  const content = await readFileContent({ filePath: p })
+  assert.match(content, /Payroll Summary/)
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
 test('readFileContent: extracts text from a .docx', async () => {
   const d = dir()
   const p = path.join(d, 'a.docx')

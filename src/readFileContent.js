@@ -1,7 +1,7 @@
 const path = require('path')
 const fs = require('fs').promises
 const mammoth = require('mammoth')
-const { unzipSync, strFromU8 } = require('fflate')
+const { Unzip, UnzipInflate, strFromU8 } = require('fflate')
 const WordExtractor = require('word-extractor')
 
 const MAX_CHARS = 20000
@@ -78,46 +78,78 @@ const extractPdfText = async ({ dataBuffer }) => {
   }
 }
 
-// Pull visible text out of OOXML (docx/xlsx/pptx are zipped XML) using fflate.
-const extractOoxmlText = ({ buffer, ext }) => {
-  let totalUncompressedBytes = 0
-  // fflate drops filtered-out entries from its result entirely (the key does
-  // not appear), so we can't detect a rejection by scanning the output. Track
-  // it with an explicit flag inside the filter instead.
+// Only the archive entries that can contain visible text for the given
+// format are worth decompressing at all.
+const isOoxmlTextEntry = (ext, name) => {
+  if (XLSX_EXTS.includes(ext)) {
+    // shared strings + inline sheet text
+    return name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(name)
+  }
+  if (PPTX_EXTS.includes(ext)) return /^ppt\/slides\/slide\d+\.xml$/.test(name)
+  // docx fallback (rarely reached; mammoth handles docx normally)
+  return name === 'word/document.xml'
+}
+
+// Decompress only the wanted entries, enforcing the size limits on ACTUAL
+// decompressed bytes via fflate's streaming API. The size fields in zip
+// headers are attacker-controlled and can understate the real payload, so a
+// filter based on file.originalSize (as unzipSync offers) can be bypassed;
+// counting real output bytes and terminating the stream cannot, and it also
+// bounds peak memory to the limits rather than to whatever a bomb inflates to.
+const unzipEntriesBounded = ({ buffer, wanted }) => {
+  const results = {}
+  let totalBytes = 0
   let exceededSizeLimit = false
-  const files = unzipSync(new Uint8Array(buffer), {
-    filter: file => {
-      if (file.originalSize > MAX_UNCOMPRESSED_BYTES) {
-        exceededSizeLimit = true
-        return false
+  let streamError = null
+
+  const unzipper = new Unzip()
+  unzipper.register(UnzipInflate)
+  unzipper.onfile = (file) => {
+    if (!wanted(file.name)) return
+    const chunks = []
+    let entryBytes = 0
+    file.ondata = (err, data, final) => {
+      if (err) {
+        if (!streamError) streamError = err
+        return
       }
-      totalUncompressedBytes += file.originalSize
-      if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      entryBytes += data.length
+      totalBytes += data.length
+      if (entryBytes > MAX_UNCOMPRESSED_BYTES || totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
         exceededSizeLimit = true
-        return false
+        file.terminate()
+        return
       }
-      return true
+      chunks.push(data)
+      if (final) {
+        const merged = new Uint8Array(entryBytes)
+        let offset = 0
+        for (const chunk of chunks) {
+          merged.set(chunk, offset)
+          offset += chunk.length
+        }
+        results[file.name] = merged
+      }
     }
-  })
+    file.start()
+  }
+  unzipper.push(new Uint8Array(buffer), true)
+
   if (exceededSizeLimit) {
     throw new Error('Office document exceeds the maximum uncompressed size limit')
   }
-
-  let targets = []
-  if (XLSX_EXTS.includes(ext)) {
-    // shared strings + inline sheet text
-    targets = Object.keys(files).filter(name =>
-      name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(name)
-    )
-  } else if (PPTX_EXTS.includes(ext)) {
-    targets = Object.keys(files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
-  } else {
-    // docx fallback (rarely reached; mammoth handles docx normally)
-    targets = Object.keys(files).filter(name => name === 'word/document.xml')
+  if (streamError) {
+    throw new Error(`Could not read Office archive (${streamError.message || streamError})`)
   }
+  return results
+}
+
+// Pull visible text out of OOXML (docx/xlsx/pptx are zipped XML) using fflate.
+const extractOoxmlText = ({ buffer, ext }) => {
+  const files = unzipEntriesBounded({ buffer, wanted: name => isOoxmlTextEntry(ext, name) })
 
   const chunks = []
-  for (const name of targets) {
+  for (const name of Object.keys(files)) {
     const xml = strFromU8(files[name])
     // strip tags, keep text nodes, collapse whitespace
     const text = xml
