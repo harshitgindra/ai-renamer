@@ -3,6 +3,7 @@
 const path = require('path')
 
 const logger = require('./logger')
+const preflight = require('./preflight')
 const processPath = require('./processPath')
 const configureYargs = require('./configureYargs')
 
@@ -17,6 +18,10 @@ const main = async () => {
       logger.error('Please provide a file or folder path')
       process.exit(1)
     }
+
+    // Fail loud now if a required runtime dependency is missing, rather than
+    // silently skipping every affected file (e.g. PDFs) during the run.
+    preflight()
 
     if (argv['log-file']) {
       logger.setLogFile(path.resolve(argv['log-file']))
