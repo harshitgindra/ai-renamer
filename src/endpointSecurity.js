@@ -31,6 +31,11 @@ const isLoopbackHost = (host) => {
     (net.isIPv4(normalized) && normalized.split('.')[0] === '127')
 }
 
+// Classify a host as private/loopback by inspecting the hostname STRING only.
+// This is a best-effort egress hint for the "data may leave this device"
+// warning, NOT an SSRF control: it does not resolve DNS, so a public name that
+// resolves to a private/loopback address (DNS rebinding) is classified as
+// non-private here. Do not rely on it to block requests to internal targets.
 const isPrivateHost = (host) => {
   const normalized = host.toLowerCase().replace(/^\[|\]$/g, '')
   return isLoopbackHost(normalized) || isPrivateIPv4(normalized) ||

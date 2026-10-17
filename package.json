@@ -7,11 +7,14 @@
     "ai-renamer": "./src/index.js"
   },
   "scripts": {
-    "test": "node --test test/",
-    "test:coverage": "node --experimental-test-coverage --test test/",
+    "test": "node --test \"test/*.test.js\"",
+    "test:coverage": "node --experimental-test-coverage --test \"test/*.test.js\"",
     "lint": "standard src/ test/"
   },
   "description": "A Node.js CLI that uses Ollama and LM Studio models (Llava, Gemma, Llama etc.) to intelligently rename files by their contents",
+  "engines": {
+    "node": ">=20"
+  },
   "author": {
     "name": "harshitgindra",
     "url": "https://github.com/harshitgindra"
