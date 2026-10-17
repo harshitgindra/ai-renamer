@@ -4,7 +4,7 @@ const path = require('path')
 const assert = require('node:assert')
 const fs = require('fs')
 
-const { createManifest, SAVE_BATCH_SIZE } = require('../src/manifest')
+const { createManifest, SAVE_BATCH_SIZE, acquireLock, releaseLock } = require('../src/manifest')
 
 const tmpManifest = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'manifest-')), 'm.json')
 
@@ -206,10 +206,87 @@ test('manifest: flush persists pending adds and is a no-op when clean', async ()
 
 test('manifest: fails if lock cannot be acquired instead of writing unlocked', async () => {
   const file = tmpManifest()
-  const manifest = await createManifest({ manifestFile: file })
-  fs.writeFileSync(`${file}.lock`, 'owned elsewhere')
+  // A lock held by a LIVE holder on this host must never be stolen. Write a
+  // well-formed lock naming the current (alive) process so holderIsAlive keeps
+  // it; small lockOptions keep the retry budget short so the test is fast.
+  const manifest = await createManifest({
+    manifestFile: file,
+    lockOptions: { maxAttempts: 5, maxBackoffMs: 20, staleFallbackMs: 60000 }
+  })
+  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: process.pid, host: require('os').hostname(), createdAt: Date.now() }))
   const start = Date.now()
   await assert.rejects(() => manifest.save(), /Could not acquire manifest lock/)
-  assert.ok(Date.now() - start >= 4000)
+  // It must have retried (waited) rather than failing on the first attempt.
+  assert.ok(Date.now() - start >= 40, 'should back off and retry before giving up')
+  // The live holder's lock must be left intact, not stolen.
+  assert.strictEqual(fs.existsSync(`${file}.lock`), true)
+  fs.rmSync(`${file}.lock`, { force: true })
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: steals a lock whose holder PID is provably dead', async () => {
+  const file = tmpManifest()
+  const lockPath = `${file}.lock`
+  // A dead local holder: pick a PID that doesn't exist. 2^31-1 is never a live
+  // PID on these platforms; guard with a quick liveness probe in case it is.
+  let deadPid = 2147483646
+  try { process.kill(deadPid, 0); deadPid = 999999 } catch (e) { /* not alive, good */ }
+  fs.writeFileSync(lockPath, JSON.stringify({ pid: deadPid, host: os.hostname(), createdAt: Date.now() }))
+
+  // Should steal the stale lock quickly and succeed.
+  const token = await acquireLock(lockPath, { maxAttempts: 5, maxBackoffMs: 20 })
+  assert.ok(token, 'lock from a dead holder should be stealable')
+  // The lock on disk is now ours.
+  assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), token)
+  await releaseLock(lockPath, token)
+  assert.strictEqual(fs.existsSync(lockPath), false)
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: releaseLock does not delete a lock stolen by another writer', async () => {
+  const file = tmpManifest()
+  const lockPath = `${file}.lock`
+  const myToken = JSON.stringify({ pid: process.pid, host: os.hostname(), createdAt: Date.now() })
+  // Simulate: we once held the lock, but it was stolen and another writer now
+  // owns it (different token on disk). Our release must be a no-op.
+  const otherToken = JSON.stringify({ pid: process.pid + 1, host: os.hostname(), createdAt: Date.now() })
+  fs.writeFileSync(lockPath, otherToken)
+  await releaseLock(lockPath, myToken)
+  assert.strictEqual(fs.existsSync(lockPath), true, 'must not delete a lock we no longer own')
+  assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), otherToken)
+  fs.rmSync(lockPath, { force: true })
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: parallel writers preserve every entry (no lost updates)', async () => {
+  const file = tmpManifest()
+  const WRITERS = 8
+  const PER_WRITER = 10
+
+  // Each writer is its own manifest instance (as separate processes/runs
+  // would be), racing to save overlapping-in-time batches to one file.
+  const runWriter = async (w) => {
+    const m = await createManifest({
+      manifestFile: file,
+      lockOptions: { maxAttempts: 200, maxBackoffMs: 50, staleFallbackMs: 60000 }
+    })
+    for (let i = 0; i < PER_WRITER; i++) {
+      m.add({ hash: `w${w}-h${i}`, absPath: `/w${w}/f${i}`, newName: `n${w}-${i}`, originalName: `o${w}-${i}` })
+      await m.save() // force a write on every add to maximize contention
+    }
+  }
+
+  await Promise.all(Array.from({ length: WRITERS }, (_, w) => runWriter(w)))
+
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const keys = Object.keys(parsed.entries)
+  assert.strictEqual(keys.length, WRITERS * PER_WRITER, `expected ${WRITERS * PER_WRITER} entries, got ${keys.length}`)
+  for (let w = 0; w < WRITERS; w++) {
+    for (let i = 0; i < PER_WRITER; i++) {
+      assert.ok(parsed.entries[`w${w}-h${i}:/w${w}/f${i}`], `entry w${w}-h${i} must survive`)
+    }
+  }
+  // No lock file left behind after all writers finish.
+  assert.strictEqual(fs.existsSync(`${file}.lock`), false)
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
 })

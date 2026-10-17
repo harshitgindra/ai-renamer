@@ -9,34 +9,101 @@ const SAVE_BATCH_SIZE = 25
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
-// Acquire a simple cross-process lock by exclusively creating a .lock file.
-// Retries briefly, and steals stale locks (older than 30s) so a crashed run
-// can't block future runs forever.
-const acquireLock = async (lockPath) => {
-  const STALE_MS = 30000
-  for (let attempt = 0; attempt < 50; attempt++) {
-    try {
-      const handle = await fs.open(lockPath, 'wx')
-      await handle.close()
-      return true
-    } catch (err) {
-      if (err.code !== 'EEXIST') throw err
-      try {
-        const stat = await fs.stat(lockPath)
-        if (Date.now() - stat.mtimeMs > STALE_MS) {
-          await fs.rm(lockPath, { force: true })
-          continue
-        }
-      } catch (statErr) {
-        // lock disappeared; retry immediately
-      }
-      await sleep(100)
-    }
+const HOSTNAME = os.hostname()
+
+// A crashed run leaves its lock file behind. We steal a lock only when we can
+// prove its holder is gone: same host + a PID that no longer exists. When we
+// cannot prove liveness (the lock was created on a different host, so its PID
+// is meaningless here), we fall back to a generous age bound so a dead
+// cross-host run can't wedge the manifest forever, but a live local holder is
+// never stolen from mid-write.
+const STALE_FALLBACK_MS = 5 * 60 * 1000 // 5 min: only for unprovable (cross-host) holders
+
+const holderIsAlive = (info) => {
+  // Different host: we can't inspect its process table, so treat as alive
+  // until the age fallback decides otherwise.
+  if (!info || info.host !== HOSTNAME || typeof info.pid !== 'number') return true
+  if (info.pid === process.pid) return true
+  try {
+    // Signal 0 performs existence/permission checks without sending a signal.
+    process.kill(info.pid, 0)
+    return true
+  } catch (err) {
+    // ESRCH = no such process (dead). EPERM = alive but not ours to signal.
+    return err.code !== 'ESRCH'
   }
-  return false
 }
 
-const releaseLock = async (lockPath) => {
+const readLockInfo = async (lockPath) => {
+  try {
+    const raw = await fs.readFile(lockPath, 'utf8')
+    return JSON.parse(raw)
+  } catch (err) {
+    return null
+  }
+}
+
+// Acquire a cross-process lock by exclusively creating a .lock file whose
+// contents identify the holder (pid + host + creation time). Retries with
+// exponential backoff, and steals a lock only when its holder is provably
+// dead (see holderIsAlive) or, for an unprovable cross-host holder, older than
+// STALE_FALLBACK_MS. Returns a token the caller passes to releaseLock so a
+// lock we no longer own (because it was stolen) is never deleted.
+const acquireLock = async (lockPath, options = {}) => {
+  const {
+    maxAttempts = 30,
+    maxBackoffMs = 1000,
+    staleFallbackMs = STALE_FALLBACK_MS
+  } = options
+  const token = JSON.stringify({ pid: process.pid, host: HOSTNAME, createdAt: Date.now() })
+  // Exponential backoff capped at maxBackoffMs per wait; the default ~30
+  // attempts gives a total budget on the order of 25-30s under contention
+  // instead of a hard 5s.
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const handle = await fs.open(lockPath, 'wx')
+      await handle.writeFile(token)
+      await handle.close()
+      return token
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err
+      const info = await readLockInfo(lockPath)
+      let stealable = false
+      if (!holderIsAlive(info)) {
+        stealable = true // same host, dead PID
+      } else if (info && info.host !== HOSTNAME && typeof info.createdAt === 'number') {
+        stealable = Date.now() - info.createdAt > staleFallbackMs
+      } else if (!info) {
+        // Unparseable/empty lock from an older version or a partial write:
+        // fall back to mtime age so it can't wedge forever.
+        try {
+          const stat = await fs.stat(lockPath)
+          stealable = Date.now() - stat.mtimeMs > staleFallbackMs
+        } catch (statErr) {
+          // lock vanished; retry immediately
+          continue
+        }
+      }
+      if (stealable) {
+        await fs.rm(lockPath, { force: true }).catch(() => {})
+        continue
+      }
+      await sleep(Math.min(maxBackoffMs, 50 * 2 ** Math.min(attempt, 5)))
+    }
+  }
+  return null
+}
+
+// Release a lock only if we still own it: a lock that was stolen from us (our
+// token no longer matches what's on disk) belongs to another writer now, so
+// deleting it would hand a third writer a false acquire.
+const releaseLock = async (lockPath, token) => {
+  try {
+    const raw = await fs.readFile(lockPath, 'utf8')
+    if (token && raw !== token) return // not ours anymore
+  } catch (err) {
+    return // already gone
+  }
   await fs.rm(lockPath, { force: true }).catch(() => {})
 }
 
@@ -60,7 +127,7 @@ const settingsFingerprint = (settings = {}) => crypto.createHash('sha256')
   }))
   .digest('hex')
 
-const createManifest = async ({ manifestFile, settings } = {}) => {
+const createManifest = async ({ manifestFile, settings, lockOptions } = {}) => {
   const filePath = manifestFile ? path.resolve(manifestFile) : DEFAULT_MANIFEST
   const lockPath = `${filePath}.lock`
   const fingerprint = settingsFingerprint(settings)
@@ -102,8 +169,8 @@ const createManifest = async ({ manifestFile, settings } = {}) => {
   let pendingAdds = 0
 
   const save = async () => {
-    const locked = await acquireLock(lockPath).catch(() => false)
-    if (!locked) throw new Error(`Could not acquire manifest lock: ${lockPath}`)
+    const token = await acquireLock(lockPath, lockOptions).catch(() => null)
+    if (!token) throw new Error(`Could not acquire manifest lock: ${lockPath}`)
     try {
       // Merge with any entries other processes wrote while we were running,
       // so concurrent runs don't clobber each other's data.
@@ -125,7 +192,7 @@ const createManifest = async ({ manifestFile, settings } = {}) => {
     } catch (err) {
       throw new Error(`Could not write manifest (${err.message})`)
     } finally {
-      if (locked) await releaseLock(lockPath)
+      await releaseLock(lockPath, token)
     }
   }
 
@@ -164,4 +231,4 @@ const createManifest = async ({ manifestFile, settings } = {}) => {
   }
 }
 
-module.exports = { createManifest, DEFAULT_MANIFEST, settingsFingerprint, SAVE_BATCH_SIZE }
+module.exports = { createManifest, DEFAULT_MANIFEST, settingsFingerprint, SAVE_BATCH_SIZE, acquireLock, releaseLock }
