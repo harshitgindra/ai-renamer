@@ -10,7 +10,7 @@
 #   ./run.sh /path/to/folder [extra ai-renamer flags...]
 #
 # Environment overrides:
-#   PROVIDER   ollama | lm-studio         (default: lm-studio)
+#   PROVIDER   ollama | lm-studio         (default: from ~/ai-renamer.json, else lm-studio)
 #   MODEL      model name                 (default: auto-selected)
 #   BASE_URL   local server URL           (default per provider)
 #   LOG_DIR    where run logs are written (default: ./logs)
@@ -23,16 +23,36 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/src/index.js"
 
 # --- config (env-overridable) ---------------------------------------------
-PROVIDER="${PROVIDER:-lm-studio}"
+# Only values the user sets EXPLICITLY (via env vars) are forwarded as flags;
+# otherwise we leave them unset so ai-renamer honors ~/ai-renamer.json and its
+# own built-in defaults. Forwarding --provider/--base-url unconditionally would
+# override a saved config, which is surprising ("my config says lm-studio but
+# it runs ollama").
+PROVIDER_SET=0; [ -n "${PROVIDER:-}" ] && PROVIDER_SET=1
+BASE_URL_SET=0; [ -n "${BASE_URL:-}" ] && BASE_URL_SET=1
 LOG_DIR="${LOG_DIR:-${SCRIPT_DIR}/logs}"
 DRY_RUN="${DRY_RUN:-0}"
 
-case "${PROVIDER}" in
+# Resolve the provider/base-url the RUN will effectively use, for the health
+# check only: explicit env var > saved config (~/ai-renamer.json) > lm-studio
+# default. This does not get forwarded as a flag unless the user set it.
+CONFIG_FILE="${HOME}/ai-renamer.json"
+read_config() {  # read_config <jsonKey>
+  [ -f "${CONFIG_FILE}" ] || return 1
+  node -e "try{const c=require('${CONFIG_FILE}');const v=c['$1'];if(v!=null)process.stdout.write(String(v))}catch(e){}" 2>/dev/null
+}
+
+EFFECTIVE_PROVIDER="${PROVIDER:-$(read_config defaultProvider || true)}"
+EFFECTIVE_PROVIDER="${EFFECTIVE_PROVIDER:-lm-studio}"
+
+case "${EFFECTIVE_PROVIDER}" in
   ollama)    DEFAULT_BASE_URL="http://127.0.0.1:11434"; HEALTH_PATH="/api/tags" ;;
   lm-studio) DEFAULT_BASE_URL="http://127.0.0.1:1234";  HEALTH_PATH="/v1/models" ;;
-  *) echo "ERROR: unsupported PROVIDER '${PROVIDER}' (use ollama or lm-studio)"; exit 1 ;;
+  openai)    DEFAULT_BASE_URL="https://api.openai.com";  HEALTH_PATH="" ;;
+  *) echo "ERROR: unsupported provider '${EFFECTIVE_PROVIDER}' (use ollama, lm-studio or openai)"; exit 1 ;;
 esac
-BASE_URL="${BASE_URL:-${DEFAULT_BASE_URL}}"
+EFFECTIVE_BASE_URL="${BASE_URL:-$(read_config defaultBaseURL || true)}"
+EFFECTIVE_BASE_URL="${EFFECTIVE_BASE_URL:-${DEFAULT_BASE_URL}}"
 
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
@@ -69,15 +89,16 @@ FORWARDABLE ai-renamer FLAGS (appended after the path):
   -M, --manifest-file           Path to the processed-files manifest
   -a, --api-key                 API key (only for the openai provider)
 
-  Note: --provider, --base-url, --model, --dry-run and --log-file are managed
-  by this script via the environment overrides below (PROVIDER, BASE_URL,
-  MODEL, DRY_RUN, LOG_DIR). Run `node src/index.js --help` for the full,
-  authoritative flag list.
+  Note: --provider, --base-url and --model are forwarded ONLY when you set
+  the matching env var (PROVIDER, BASE_URL, MODEL); otherwise ai-renamer uses
+  your saved ~/ai-renamer.json and its built-in defaults. --dry-run and
+  --log-file are managed by this script (DRY_RUN, LOG_DIR). Run
+  `node src/index.js --help` for the full, authoritative flag list.
 
 ENVIRONMENT OVERRIDES:
-  PROVIDER   ollama | lm-studio          (default: lm-studio)
+  PROVIDER   ollama | lm-studio | openai (default: from ~/ai-renamer.json, else lm-studio)
   MODEL      model name                  (default: auto-selected)
-  BASE_URL   local server URL            (default: per provider)
+  BASE_URL   local server URL            (default: from config, else per provider)
   LOG_DIR    directory for run logs      (default: ./logs)
   DRY_RUN    set to "1" to preview only  (default: 0)
 
@@ -161,21 +182,29 @@ else
 fi
 
 # --- health check: local model server must be up --------------------------
-log "Checking local model server at ${BASE_URL} ..."
-if command -v curl >/dev/null 2>&1; then
-  if ! curl -fsS --max-time 5 "${BASE_URL}${HEALTH_PATH}" >/dev/null 2>&1; then
-    die "Cannot reach ${PROVIDER} at ${BASE_URL}. Start the local server and load a model first."
-  fi
-  log "Model server reachable."
+if [ -z "${HEALTH_PATH}" ]; then
+  log "Provider '${EFFECTIVE_PROVIDER}' is remote — skipping local server health check."
 else
-  log "WARNING: curl not found — skipping server health check."
+  log "Checking ${EFFECTIVE_PROVIDER} model server at ${EFFECTIVE_BASE_URL} ..."
+  if command -v curl >/dev/null 2>&1; then
+    if ! curl -fsS --max-time 5 "${EFFECTIVE_BASE_URL}${HEALTH_PATH}" >/dev/null 2>&1; then
+      die "Cannot reach ${EFFECTIVE_PROVIDER} at ${EFFECTIVE_BASE_URL}. Start the local server and load a model first."
+    fi
+    log "Model server reachable."
+  else
+    log "WARNING: curl not found — skipping server health check."
+  fi
 fi
 
 # --- build args ------------------------------------------------------------
 mkdir -p "${LOG_DIR}"
 RUN_LOG="${LOG_DIR}/ai-renamer-$(date '+%Y%m%d-%H%M%S').log"
 
-ARGS=( "${ENTRY}" "${INPUT_PATH}" "--provider=${PROVIDER}" "--base-url=${BASE_URL}" "--log-file=${RUN_LOG}" )
+# Forward provider/base-url ONLY when the user set them explicitly; otherwise
+# omit them so ai-renamer reads ~/ai-renamer.json and its own defaults.
+ARGS=( "${ENTRY}" "${INPUT_PATH}" "--log-file=${RUN_LOG}" )
+[ "${PROVIDER_SET}" = "1" ] && ARGS+=( "--provider=${PROVIDER}" )
+[ "${BASE_URL_SET}" = "1" ] && ARGS+=( "--base-url=${BASE_URL}" )
 [ -n "${MODEL:-}" ] && ARGS+=( "--model=${MODEL}" )
 [ "${DRY_RUN}" = "1" ] && ARGS+=( "--dry-run" )
 ARGS+=( "$@" )
