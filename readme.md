@@ -44,20 +44,20 @@ npm install -g ai-renamer
 ai-renamer /path
 ```
 
-## Ollama Usage
-
-Ollama is the default provider so you don't have to do anything. You can just run `npx ai-renamer /images`. At the first launch it will try to auto-select the Llava model but if it couldn't do that you can specify the model.
-
-```bash
-npx ai-renamer /path --provider=ollama --model=llava:13b
-```
-
 ## LM Studio Usage
 
-You need to set the provider as `lm-studio` and it will auto-select the loaded model in LM Studio.
+LM Studio is the default provider so you don't have to do anything — just run `npx ai-renamer /images` with a model loaded in LM Studio and it will auto-select the loaded model.
 
 ```bash
 npx ai-renamer /path --provider=lm-studio
+```
+
+## Ollama Usage
+
+Set the provider as `ollama` to use Ollama instead. At the first launch it will try to auto-select the Llava model but if it couldn't do that you can specify the model.
+
+```bash
+npx ai-renamer /path --provider=ollama --model=llava:13b
 ```
 
 ## OpenAI Usage
@@ -93,7 +93,7 @@ For convenience, this repository includes `run.sh` — a safe, local-only launch
 # Show help
 ./run.sh --help
 
-# Basic run against Ollama (default provider)
+# Basic run against LM Studio (default provider)
 ./run.sh /path/to/folder
 
 # Preview only, no files are renamed

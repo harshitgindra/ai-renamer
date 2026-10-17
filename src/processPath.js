@@ -43,7 +43,7 @@ module.exports = async ({
       logger.warn(`Processing outside home directory: ${resolvedInput}`)
     }
 
-    const provider = defaultProvider || 'ollama'
+    const provider = defaultProvider || 'lm-studio'
     logger.info(`Provider: ${provider}`)
 
     const apiKey = process.env.OPENAI_API_KEY || defaultApiKey

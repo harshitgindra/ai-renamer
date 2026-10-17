@@ -156,7 +156,7 @@ module.exports = async () => {
   if (process.env.OPENAI_API_KEY && !argv['clear-api-key']) config.defaultApiKey = process.env.OPENAI_API_KEY
 
   if (argv['base-url']) {
-    const provider = argv.provider || config.defaultProvider || 'ollama'
+    const provider = argv.provider || config.defaultProvider || 'lm-studio'
     config.defaultBaseURL = validateBaseUrl(argv['base-url'], { provider })
     flagsProvided = true
   }
