@@ -11,13 +11,15 @@ const MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
 const MAX_TOTAL_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 
 const DOCX_EXTS = ['.docx', '.docm', '.dotx']
-const XLSX_EXTS = ['.xlsx', '.xlsm', '.xlsb', '.xltx']
+const XLSX_EXTS = ['.xlsx', '.xlsm', '.xltx']
 const PPTX_EXTS = ['.pptx', '.pptm', '.ppsx', '.potx']
 // word-extractor only understands the legacy Word binary format.
 const LEGACY_DOC_EXTS = ['.doc', '.dot']
 // Legacy binary spreadsheet/presentation formats have no safe, dependency-free
 // text extractor here, so we explicitly reject them rather than emit garbage.
-const UNSUPPORTED_LEGACY_EXTS = ['.xls', '.xlt', '.ppt', '.pps', '.pot']
+// .xlsb is zip-packaged but its sheets are binary (.bin), not XML, so the
+// OOXML text extractor can't read it either.
+const UNSUPPORTED_LEGACY_EXTS = ['.xls', '.xlt', '.xlsb', '.ppt', '.pps', '.pot']
 
 // Read only the first MAX_CHARS bytes of a (possibly huge) text file instead
 // of loading the whole thing into memory.

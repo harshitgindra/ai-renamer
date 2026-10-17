@@ -105,3 +105,15 @@ test('readFileContent: rejects legacy binary .xls and .ppt', async () => {
   await assert.rejects(() => readFileContent({ filePath: ppt }), /not supported/)
   fs.rmSync(d, { recursive: true, force: true })
 })
+
+test('readFileContent: rejects .xlsb (binary sheets inside a zip, not XML)', async () => {
+  const d = dir()
+  const xlsb = path.join(d, 'a.xlsb')
+  // A real-looking zip container: without the explicit rejection this would
+  // reach the OOXML extractor and silently yield empty content.
+  fs.writeFileSync(xlsb, Buffer.from(zipSync({
+    'xl/worksheets/sheet1.bin': strToU8('binary sheet payload')
+  })))
+  await assert.rejects(() => readFileContent({ filePath: xlsb }), /not supported/)
+  fs.rmSync(d, { recursive: true, force: true })
+})
