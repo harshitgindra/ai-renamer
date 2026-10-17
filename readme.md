@@ -2,12 +2,13 @@
 
 A Node.js CLI that uses Ollama and LM Studio models (Llava, Gemma, Llama etc.) to intelligently rename files by their contents
 
-[![npm](https://img.shields.io/npm/v/ai-renamer.svg?style=flat-square)](https://www.npmjs.com/package/ai-renamer)
-[![license](https://img.shields.io/npm/l/ai-renamer?style=flat-square)](https://github.com/ozgrozer/ai-renamer/blob/main/license)
+[![license](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](./license)
+
+> This repository is a fork of [ozgrozer/ai-renamer](https://github.com/ozgrozer/ai-renamer) with additional hardening: idempotent re-runs via a manifest, dry-run and structured logging, safer renames, and bounded document extraction. The [`ai-renamer` package on npm](https://www.npmjs.com/package/ai-renamer) is published from the upstream project, so the `npx`/`npm install -g` commands below install upstream; to use this fork, clone the repo and run it locally (e.g. `./run.sh` or `node src/index.js`).
 
 ## Desktop
 
-For the desktop app, visit [airenamer.app](https://airenamer.app)
+For the upstream desktop app, visit [airenamer.app](https://airenamer.app)
 
 ## Preview
 
@@ -252,8 +253,8 @@ trainCase: Two-Words
 
 ## Contribution
 
-Feel free to contribute. Open a new [issue](https://github.com/ozgrozer/ai-renamer/issues), or make a [pull request](https://github.com/ozgrozer/ai-renamer/pulls).
+Feel free to contribute. Open a new [issue](https://github.com/harshitgindra/ai-renamer/issues), or make a [pull request](https://github.com/harshitgindra/ai-renamer/pulls). For the upstream project, see [ozgrozer/ai-renamer](https://github.com/ozgrozer/ai-renamer).
 
 ## License
 
-[GPL-3.0](https://github.com/ozgrozer/ai-renamer/blob/main/license)
+[GPL-3.0](./license)
