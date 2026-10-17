@@ -10,7 +10,7 @@
 #   ./run.sh /path/to/folder [extra ai-renamer flags...]
 #
 # Environment overrides:
-#   PROVIDER   ollama | lm-studio         (default: lm-studio)
+#   PROVIDER   ollama | lm-studio         (default: ollama)
 #   MODEL      model name                 (default: auto-selected)
 #   BASE_URL   local server URL           (default per provider)
 #   LOG_DIR    where run logs are written (default: ./logs)
@@ -23,7 +23,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/src/index.js"
 
 # --- config (env-overridable) ---------------------------------------------
-PROVIDER="${PROVIDER:-lm-studio}"
+PROVIDER="${PROVIDER:-ollama}"
 LOG_DIR="${LOG_DIR:-${SCRIPT_DIR}/logs}"
 DRY_RUN="${DRY_RUN:-0}"
 
@@ -75,7 +75,7 @@ FORWARDABLE ai-renamer FLAGS (appended after the path):
   authoritative flag list.
 
 ENVIRONMENT OVERRIDES:
-  PROVIDER   ollama | lm-studio          (default: lm-studio)
+  PROVIDER   ollama | lm-studio          (default: ollama)
   MODEL      model name                  (default: auto-selected)
   BASE_URL   local server URL            (default: per provider)
   LOG_DIR    directory for run logs      (default: ./logs)

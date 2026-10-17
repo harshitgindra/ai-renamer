@@ -92,7 +92,7 @@ For convenience, this repository includes `run.sh` — a safe, local-only launch
 # Show help
 ./run.sh --help
 
-# Basic run against LM Studio (default provider)
+# Basic run against Ollama (default provider)
 ./run.sh /path/to/folder
 
 # Preview only, no files are renamed
@@ -106,7 +106,7 @@ Behavior is controlled with environment variables (all optional):
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `PROVIDER` | `ollama` or `lm-studio` | `lm-studio` |
+| `PROVIDER` | `ollama` or `lm-studio` | `ollama` |
 | `MODEL` | Model name to use | auto-selected |
 | `BASE_URL` | Local server URL | per provider |
 | `LOG_DIR` | Directory for run logs | `./logs` |
@@ -114,7 +114,7 @@ Behavior is controlled with environment variables (all optional):
 
 Any additional arguments after the path are forwarded to `ai-renamer` (e.g. `--case=snakeCase --chars=25`).
 
-> Note: the launcher script (`run.sh`) defaults to the `lm-studio` provider, while running `ai-renamer` directly defaults to `ollama`. Set `PROVIDER` (script) or `--provider` (direct) to choose explicitly.
+> Note: the launcher script and the CLI both default to the `ollama` provider. Use `PROVIDER=lm-studio` (script) or `--provider=lm-studio` (direct) for LM Studio.
 
 ### Logging & Dry Run
 
