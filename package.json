@@ -58,5 +58,8 @@
     "video-renamer",
     "file-management",
     "machine-learning"
-  ]
+  ],
+  "overrides": {
+    "argparse": "^2.0.1"
+  }
 }
