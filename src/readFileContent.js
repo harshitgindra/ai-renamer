@@ -1,5 +1,4 @@
 const path = require('path')
-const pdf = require('pdf-parse')
 const fs = require('fs').promises
 const mammoth = require('mammoth')
 const { unzipSync, strFromU8 } = require('fflate')
@@ -35,26 +34,47 @@ const readTextHead = async ({ filePath }) => {
   }
 }
 
-// pdf-parse bundles an old pdf.js whose TrueType font-hinting interpreter logs
-// cosmetic lines like "Warning: TT: undefined function: 32" via console.log for
-// PDFs whose fonts carry hinting bytecode it doesn't implement. Text still
-// extracts fine, so we suppress those pdf.js warnings for the duration of the
-// parse to keep the renamer log clean. pdf-parse does not forward a verbosity
-// option to pdf.js, so filtering its console.log output is the version-proof fix.
+// Extract text with pdf.js (pdfjs-dist). Only the first MAX_PDF_PAGES pages
+// are read, stopping early once MAX_CHARS of text is collected, so a huge PDF
+// never costs more than the prompt can use anyway. The legacy build is ESM,
+// so it's loaded via dynamic import (cached after the first call).
+const MAX_PDF_PAGES = 50
+let pdfjsPromise
+const loadPdfjs = () => {
+  if (!pdfjsPromise) pdfjsPromise = import('pdfjs-dist/legacy/build/pdf.mjs')
+  return pdfjsPromise
+}
+
 const extractPdfText = async ({ dataBuffer }) => {
-  const originalLog = console.log
-  console.log = (...args) => {
-    if (typeof args[0] === 'string' && args[0].startsWith('Warning: ')) return
-    originalLog.apply(console, args)
-  }
+  const pdfjs = await loadPdfjs()
+  const loadingTask = pdfjs.getDocument({
+    data: new Uint8Array(dataBuffer),
+    // Untrusted input: never evaluate embedded JS or fetch external resources.
+    isEvalSupported: false,
+    disableFontFace: true,
+    useSystemFonts: false,
+    verbosity: pdfjs.VerbosityLevel.ERRORS
+  })
+  const doc = await loadingTask.promise
   try {
-    const pdfData = await pdf(dataBuffer)
-    // Guard against a missing/empty extract (scanned or image-only PDFs): return
-    // '' so the caller's empty-content check skips the file gracefully instead
-    // of throwing on .trim() of undefined or producing a nonsense rename.
-    return (pdfData && pdfData.text ? pdfData.text : '').trim()
+    const chunks = []
+    let collected = 0
+    const pages = Math.min(doc.numPages, MAX_PDF_PAGES)
+    for (let pageNumber = 1; pageNumber <= pages && collected < MAX_CHARS; pageNumber++) {
+      const page = await doc.getPage(pageNumber)
+      const { items } = await page.getTextContent()
+      const text = items.map(item => item.str || '').join(' ').replace(/\s+/g, ' ').trim()
+      page.cleanup()
+      if (text) {
+        chunks.push(text)
+        collected += text.length
+      }
+    }
+    // Scanned/image-only PDFs yield no text; return '' so the caller's
+    // empty-content check skips the file gracefully.
+    return chunks.join('\n').trim()
   } finally {
-    console.log = originalLog
+    await loadingTask.destroy()
   }
 }
 
