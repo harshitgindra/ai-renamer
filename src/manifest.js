@@ -78,18 +78,18 @@ const createManifest = async ({ manifestFile, settings } = {}) => {
   // Build an in-memory hash -> newName index from existing entries so we can
   // reuse a name for duplicate content (works for both v1 and v2 entries).
   //
-  // We also track "legacy" hashes: entries from a v1 manifest were keyed by
-  // content hash ALONE (no path). Those entries can't be matched by the v2
-  // "<hash>:<absPath>" key, so without special handling every previously
-  // processed file would be re-analyzed and renamed again on the next run.
-  // We treat a legacy hash as "already processed anywhere" so old manifests
-  // stay idempotent until the entry is rewritten in v2 form.
+  // Only entries derived under the CURRENT naming settings are reusable:
+  // a name produced with different case/chars/language/model settings would
+  // silently resurrect stale naming rules. Legacy v1 entries (keyed by hash
+  // alone, no fingerprint recorded) are still reused because their settings
+  // identity is unknowable — same leniency hasPath applies to fingerprint-less
+  // v2 entries.
   const byHash = {}
-  const legacyHashes = new Set()
   for (const [key, entry] of Object.entries(data.entries)) {
     const hash = key.includes(':') ? key.slice(0, key.indexOf(':')) : key
-    if (!key.includes(':')) legacyHashes.add(hash)
-    if (entry && entry.newName && byHash[hash] === undefined) {
+    const reusable = entry && entry.newName &&
+      (!entry.settingsFingerprint || entry.settingsFingerprint === fingerprint)
+    if (reusable && byHash[hash] === undefined) {
       byHash[hash] = entry.newName
     }
   }

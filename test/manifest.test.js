@@ -141,6 +141,29 @@ test('manifest: legacy hash entries reuse names but do not claim every path is p
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
 })
 
+test('manifest: names derived under different settings are NOT reused for duplicates', async () => {
+  const file = tmpManifest()
+  const original = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'kebabCase' } })
+  original.add({ hash: 'dup', absPath: '/a/file.pdf', newName: 'old-kebab-name', originalName: 'file.pdf' })
+  await original.save()
+
+  const sameSettings = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'kebabCase' } })
+  assert.strictEqual(sameSettings.getByHash('dup'), 'old-kebab-name')
+
+  const changedSettings = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'snakeCase' } })
+  assert.strictEqual(changedSettings.getByHash('dup'), undefined,
+    'a name produced under old settings must not be reused after settings change')
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: names added during the current run are reusable immediately', async () => {
+  const file = tmpManifest()
+  const m = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'kebabCase' } })
+  m.add({ hash: 'live', absPath: '/a/x.pdf', newName: 'fresh-name', originalName: 'x.pdf' })
+  assert.strictEqual(m.getByHash('live'), 'fresh-name')
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
 test('manifest: fails if lock cannot be acquired instead of writing unlocked', async () => {
   const file = tmpManifest()
   const manifest = await createManifest({ manifestFile: file })
