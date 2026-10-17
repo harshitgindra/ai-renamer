@@ -40,6 +40,26 @@ test('getNewName: takes the last non-empty line (ignores preamble)', async () =>
   assert.strictEqual(name, 'quarterly-report')
 })
 
+test('getNewName: ignores a trailing explanation after the name', async () => {
+  // Models commonly emit the name FIRST then justify it. The name line must
+  // win, not the explanation line.
+  stubbedResponse = 'acme-invoice-january\nThis name reflects the invoice subject.'
+  const name = await getNewName({ ...baseOpts, chars: 40 })
+  assert.strictEqual(name, 'acme-invoice-january')
+})
+
+test('getNewName: ignores both a preamble and a trailing explanation', async () => {
+  stubbedResponse = 'Here is the filename:\nholiday-beach-sunset\nIt shows a sunset over the sea.'
+  const name = await getNewName({ ...baseOpts, chars: 40 })
+  assert.strictEqual(name, 'holiday-beach-sunset')
+})
+
+test('getNewName: unwraps a fully fenced single-line reply', async () => {
+  stubbedResponse = '```\nbudget-report-2025\n```'
+  const name = await getNewName({ ...baseOpts, chars: 40 })
+  assert.strictEqual(name, 'budget-report-2025')
+})
+
 test('getNewName: reads from the start (no garbage prefix from slicing tail)', async () => {
   stubbedResponse = 'meaningful-financial-summary-of-the-year'
   const name = await getNewName({ ...baseOpts, chars: 10 })
