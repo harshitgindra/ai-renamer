@@ -81,6 +81,22 @@ test('processFile: skips unsupported extension', async () => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
+test('processFile: unreadable content counts as unsupported, not an error', async () => {
+  logger.reset()
+  const root = setup()
+  // Allow-listed by extension (.pdf) but not actually parseable -> extraction
+  // throws. This must land in "unsupported", leaving errors at 0 and the
+  // original file untouched.
+  const file = path.join(root, 'broken.pdf')
+  fs.writeFileSync(file, Buffer.from('%PDF-1.4 not a real pdf \x00 garbage'))
+  await processFile({ ...baseOptions(root), filePath: file })
+  assert.strictEqual(logger.stats.unsupported, 1)
+  assert.strictEqual(logger.stats.errors, 0)
+  assert.strictEqual(logger.stats.renamed, 0)
+  assert.ok(fs.existsSync(file), 'unreadable file should be left in place')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
 test('processFile: dry-run does not rename', async () => {
   logger.reset()
   const root = setup()

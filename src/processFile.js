@@ -87,17 +87,30 @@ module.exports = async options => {
       } else if (isVideo({ ext })) {
         logger.info(`Extracting frames from video: ${relativeFilePath}`)
         framesOutputDir = path.join(os.tmpdir(), 'ai-renamer', uuidv4())
-        const _extractedFrames = await extractFrames({
-          frames,
-          framesOutputDir,
-          inputFile: filePath
-        })
-        images = _extractedFrames.images
-        videoPrompt = _extractedFrames.videoPrompt
+        try {
+          const _extractedFrames = await extractFrames({
+            frames,
+            framesOutputDir,
+            inputFile: filePath
+          })
+          images = _extractedFrames.images
+          videoPrompt = _extractedFrames.videoPrompt
+        } catch (err) {
+          // A video we can't decode is unprocessable, not a tool failure.
+          logger.unsupported(`Could not read video content: ${relativeFilePath} (${err.message})`)
+          return
+        }
       } else {
-        content = await readFileContent({ filePath })
+        try {
+          content = await readFileContent({ filePath })
+        } catch (err) {
+          // Corrupt, encrypted, oversized, or an unextractable format: the file
+          // is effectively unsupported, so don't count it as an error.
+          logger.unsupported(`Could not extract content: ${relativeFilePath} (${err.message})`)
+          return
+        }
         if (!content) {
-          logger.warn(`No text content: ${relativeFilePath}`)
+          logger.unsupported(`No readable content: ${relativeFilePath}`)
           return
         }
       }

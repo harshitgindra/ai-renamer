@@ -12,7 +12,7 @@ test('logger: reset() zeroes counters', () => {
   logger.skip('skip')
   logger.error('error')
   logger.reset()
-  assert.deepStrictEqual(logger.stats, { renamed: 0, wouldRename: 0, skipped: 0, errors: 0 })
+  assert.deepStrictEqual(logger.stats, { renamed: 0, wouldRename: 0, skipped: 0, unsupported: 0, errors: 0 })
 })
 
 test('logger: preview increments only wouldRename', () => {
@@ -29,5 +29,42 @@ test('logger: appends to a configured log file', () => {
   logger.info('hello')
   assert.match(fs.readFileSync(file, 'utf8'), /hello/)
   logger.setLogFile(null)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('logger: unsupported increments its own counter, not errors', () => {
+  logger.reset()
+  logger.unsupported('could not read file.pdf')
+  assert.strictEqual(logger.stats.unsupported, 1)
+  assert.strictEqual(logger.stats.errors, 0)
+  assert.strictEqual(logger.stats.skipped, 0)
+})
+
+test('logger: error() collects entries for the error summary', () => {
+  logger.reset()
+  logger.error('first failure')
+  logger.error('second failure')
+  assert.strictEqual(logger.stats.errors, 2)
+  assert.deepStrictEqual(logger.errorEntries, ['first failure', 'second failure'])
+  logger.reset()
+  assert.strictEqual(logger.errorEntries.length, 0)
+})
+
+test('logger: errorSummary lists collected errors and is a no-op when none', () => {
+  logger.reset()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logger-'))
+  const file = path.join(dir, 'run.log')
+  logger.setLogFile(file)
+  logger.errorSummary() // no errors yet -> writes nothing
+  assert.ok(!fs.existsSync(file) || fs.readFileSync(file, 'utf8') === '')
+  logger.error('boom one')
+  logger.error('boom two')
+  logger.errorSummary()
+  const out = fs.readFileSync(file, 'utf8')
+  assert.match(out, /2 error\(s\) during this run:/)
+  assert.match(out, /1\. boom one/)
+  assert.match(out, /2\. boom two/)
+  logger.setLogFile(null)
+  logger.reset()
   fs.rmSync(dir, { recursive: true, force: true })
 })

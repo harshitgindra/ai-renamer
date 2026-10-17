@@ -33,6 +33,7 @@ const main = async () => {
     const result = await processPath({ ...config, inputPath, dryRun, force, manifestFile })
     activeManifest = result && result.manifest
     logger.summary()
+    logger.errorSummary()
     logger.info('ai-renamer finished')
 
     // Non-zero exit if anything failed, so schedulers/CI can detect it.
