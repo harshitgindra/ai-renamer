@@ -22,7 +22,7 @@ test('readFileContent: caps very large text at 20000 chars', async () => {
   const p = path.join(d, 'big.txt')
   fs.writeFileSync(p, 'x'.repeat(50000))
   const content = await readFileContent({ filePath: p })
-  assert.strictEqual(content.length, 20000)
+  assert.ok(content.length <= 20000)
   fs.rmSync(d, { recursive: true, force: true })
 })
 
@@ -48,7 +48,7 @@ test('readFileContent: never splits a code point at the read-chunk boundary', as
   fs.writeFileSync(p, '\u{1F600}'.repeat(30000), 'utf8')
   const content = await readFileContent({ filePath: p })
   assert.ok(!content.includes('\uFFFD'), 'must not contain the U+FFFD replacement char')
-  assert.strictEqual(Array.from(content).length, 20000)
+  assert.ok(Array.from(content).length <= 20000)
   fs.rmSync(d, { recursive: true, force: true })
 })
 const minimalPdf = (text) => `%PDF-1.4
@@ -170,6 +170,66 @@ test('readFileContent: extracts text from a .xlsx (sharedStrings)', async () => 
   const content = await readFileContent({ filePath: p })
   assert.match(content, /Revenue Sheet/)
   fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: samples the beginning, middle, and end of long text', async () => {
+  const d = dir()
+  const p = path.join(d, 'sample.txt')
+  fs.writeFileSync(p, [
+    'HEAD_MARKER',
+    'a'.repeat(70000),
+    'MIDDLE_MARKER',
+    'b'.repeat(70000),
+    'TAIL_MARKER'
+  ].join(''))
+  const content = await readFileContent({ filePath: p })
+  assert.match(content, /HEAD_MARKER/)
+  assert.match(content, /MIDDLE_MARKER/)
+  assert.match(content, /TAIL_MARKER/)
+  assert.match(content, /middle sample/)
+  assert.match(content, /ending sample/)
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: samples long extracted text at meaningful boundaries', () => {
+  const content = [
+    'HEAD_MARKER',
+    'a'.repeat(12000),
+    'MIDDLE_MARKER',
+    'b'.repeat(12000),
+    'TAIL_MARKER'
+  ].join('')
+  const sampled = readFileContent.sampleTextContent(content)
+  assert.match(sampled, /HEAD_MARKER/)
+  assert.match(sampled, /MIDDLE_MARKER/)
+  assert.match(sampled, /TAIL_MARKER/)
+  assert.match(sampled, /middle sample/)
+  assert.match(sampled, /ending sample/)
+})
+
+test('readFileContent: resolves spreadsheet shared strings into named cells', async () => {
+  const d = dir()
+  const p = path.join(d, 'cells.xlsx')
+  fs.writeFileSync(p, Buffer.from(zipSync({
+    'xl/sharedStrings.xml': strToU8('<sst><si><t>Acme &amp; Co</t></si></sst>'),
+    'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="Revenue 2026" sheetId="1"/></sheets></workbook>'),
+    'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1"><v>42</v></c></row></sheetData></worksheet>')
+  })))
+  const content = await readFileContent({ filePath: p })
+  assert.match(content, /\[Revenue 2026\]/)
+  assert.match(content, /A1: Acme & Co/)
+  assert.match(content, /B1: 42/)
+  assert.doesNotMatch(content, /A1: 0/)
+  fs.rmSync(d, { recursive: true, force: true })
+})
+
+test('readFileContent: selects leading and distributed PDF pages', () => {
+  const pages = readFileContent.selectPageNumbers(100)
+  assert.ok(pages.includes(1))
+  assert.ok(pages.includes(100))
+  assert.ok(pages.some(page => page >= 45 && page <= 55))
+  assert.ok(pages.length <= 50)
+  assert.deepStrictEqual(readFileContent.selectPageNumbers(3), [1, 2, 3])
 })
 
 test('readFileContent: extracts text from a .pptx (slide)', async () => {
