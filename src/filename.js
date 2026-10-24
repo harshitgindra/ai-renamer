@@ -13,14 +13,31 @@ const sanitizeFilenamePart = (value) => String(value)
   .replace(/\s+/g, ' ')
   .trim()
 
-const validateBaseName = (value, { maxChars = 20, maxBytes = 255 } = {}) => {
+const truncateAtBoundary = (value, maxChars) => {
+  const points = Array.from(value)
+  if (points.length <= maxChars) return value
+
+  const bounded = points.slice(0, maxChars).join('')
+  const boundary = Math.max(
+    bounded.lastIndexOf(' '),
+    bounded.lastIndexOf('-'),
+    bounded.lastIndexOf('_'),
+    bounded.lastIndexOf('.')
+  )
+  if (boundary >= Math.floor(maxChars * 0.6)) {
+    return bounded.slice(0, boundary)
+  }
+  return bounded
+}
+
+const validateBaseName = (value, { maxChars = 48, maxBytes = 255 } = {}) => {
   if (typeof value !== 'string') throw new TypeError('Generated filename must be text')
   const cleaned = sanitizeFilenamePart(value)
   if (!cleaned || cleaned === '.' || cleaned === '..') {
     throw new Error('Generated filename is empty or unsafe')
   }
 
-  const bounded = Array.from(cleaned).slice(0, maxChars).join('').replace(/[. ]+$/g, '')
+  const bounded = truncateAtBoundary(cleaned, maxChars).replace(/[._ -]+$/g, '')
   if (!bounded) throw new Error('Generated filename is empty after applying the character limit')
 
   let safe = WINDOWS_RESERVED.test(bounded) ? `${bounded}_file` : bounded
@@ -37,9 +54,14 @@ const validateBaseName = (value, { maxChars = 20, maxBytes = 255 } = {}) => {
 }
 
 const generateSafeFilename = async ({ text, _case, chars }) => {
-  const maxChars = Math.max(1, Math.min(255, Number(chars) || 20))
+  const maxChars = Math.max(1, Math.min(255, Number(chars) || 48))
   const converted = await changeCase({ text: sanitizeFilenamePart(text), _case })
   return validateBaseName(converted, { maxChars })
 }
 
-module.exports = { sanitizeFilenamePart, validateBaseName, generateSafeFilename }
+module.exports = {
+  sanitizeFilenamePart,
+  truncateAtBoundary,
+  validateBaseName,
+  generateSafeFilename
+}

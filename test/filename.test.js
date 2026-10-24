@@ -1,6 +1,10 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { sanitizeFilenamePart, validateBaseName } = require('../src/filename')
+const {
+  sanitizeFilenamePart,
+  truncateAtBoundary,
+  validateBaseName
+} = require('../src/filename')
 
 test('filename: sanitizes separators, controls, and Windows-invalid characters', () => {
   assert.strictEqual(sanitizeFilenamePart('a/b\\c\n:d?'), 'a b c d')
@@ -25,4 +29,15 @@ test('filename: never returns a path component or trailing dot', () => {
 test('filename: enforces UTF-8 byte bounds for multibyte text', () => {
   const name = validateBaseName('💾'.repeat(100), { maxChars: 100, maxBytes: 31 })
   assert.ok(Buffer.byteLength(name, 'utf8') <= 31)
+})
+
+test('filename: truncates at a useful word boundary when possible', () => {
+  assert.strictEqual(
+    truncateAtBoundary('quarterly-revenue-report', 20),
+    'quarterly-revenue'
+  )
+  assert.strictEqual(
+    truncateAtBoundary('averylongunbrokenfilename', 10),
+    'averylongu'
+  )
 })
