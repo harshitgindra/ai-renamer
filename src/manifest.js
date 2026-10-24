@@ -6,6 +6,7 @@ const crypto = require('crypto')
 
 const DEFAULT_MANIFEST = path.join(os.homedir(), '.ai-renamer-manifest.json')
 const SAVE_BATCH_SIZE = 25
+const NAMING_PIPELINE_VERSION = 2
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -118,12 +119,15 @@ const entryKey = (hash, absPath) => `${hash}:${absPath}`
 const settingsFingerprint = (settings = {}) => crypto.createHash('sha256')
   .update(JSON.stringify({
     model: settings.model || '',
+    textModel: settings.textModel || '',
+    visionModel: settings.visionModel || '',
     provider: settings.provider || '',
     _case: settings._case || '',
     chars: settings.chars || 0,
+    frames: settings.frames || 0,
     language: settings.language || '',
     customPrompt: settings.customPrompt || '',
-    version: 1
+    pipelineVersion: settings.pipelineVersion || NAMING_PIPELINE_VERSION
   }))
   .digest('hex')
 
@@ -231,4 +235,12 @@ const createManifest = async ({ manifestFile, settings, lockOptions } = {}) => {
   }
 }
 
-module.exports = { createManifest, DEFAULT_MANIFEST, settingsFingerprint, SAVE_BATCH_SIZE, acquireLock, releaseLock }
+module.exports = {
+  createManifest,
+  DEFAULT_MANIFEST,
+  settingsFingerprint,
+  SAVE_BATCH_SIZE,
+  NAMING_PIPELINE_VERSION,
+  acquireLock,
+  releaseLock
+}

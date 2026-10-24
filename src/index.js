@@ -32,6 +32,7 @@ const main = async () => {
     if (dryRun) logger.info('DRY RUN mode: no files will be renamed')
 
     const force = argv.force === true
+    const review = argv.review === true
     const manifestFile = argv['manifest-file'] || undefined
 
     logger.info('ai-renamer started')
@@ -40,6 +41,7 @@ const main = async () => {
       inputPath,
       dryRun,
       force,
+      review,
       manifestFile,
       onManifestReady: manifest => { activeManifest = manifest }
     })

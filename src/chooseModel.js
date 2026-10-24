@@ -5,6 +5,30 @@ const MODEL_LIST_TIMEOUT = 10000
 const MAX_RESPONSE_BYTES = 256 * 1024
 const logger = require('./logger')
 
+const VISION_MODEL_HINTS = [
+  'qwen3-vl',
+  'qwen2.5-vl',
+  'qwen2-vl',
+  'qwen-vl',
+  'gemma3',
+  'llava',
+  'bakllava',
+  'minicpm-v',
+  'moondream',
+  'vision'
+]
+
+const TEXT_MODEL_PREFERENCES = [
+  'qwen',
+  'llama',
+  'gemma',
+  'mistral',
+  'mixtral',
+  'phi',
+  'aya',
+  'deepseek'
+]
+
 const ollamaApis = async ({ baseURL, provider }) => {
   try {
     baseURL = validateBaseUrl(baseURL, { provider: provider || 'ollama' })
@@ -75,39 +99,65 @@ const filterModelNames = arr => {
   })
 }
 
-const chooseModel = ({ models }) => {
-  const preferredModels = [
-    'llava',
-    'llama',
-    'gemma',
-    'phi',
-    'qwen',
-    'aya',
-    'mistral',
-    'mixtral',
-    'deepseek-coder'
-  ]
+const includesHint = (model, hints) => {
+  const name = model.name.toLowerCase()
+  return hints.some(hint => name.includes(hint))
+}
 
-  for (const modelName of preferredModels) {
-    if (models.some(model => model.name.toLowerCase().includes(modelName))) {
-      return models.find(model => model.name.toLowerCase().includes(modelName)).name
-    }
+const firstPreferred = (models, preferences) => {
+  for (const preference of preferences) {
+    const match = models.find(model => model.name.toLowerCase().includes(preference))
+    if (match) return match.name
   }
-
   return models.length > 0 ? models[0].name : null
+}
+
+const selectModels = ({ models }) => {
+  const visionModels = models.filter(model => includesHint(model, VISION_MODEL_HINTS))
+  const textModels = models.filter(model => !includesHint(model, VISION_MODEL_HINTS))
+
+  const visionModel = firstPreferred(visionModels, VISION_MODEL_HINTS)
+  const textModel = firstPreferred(textModels, TEXT_MODEL_PREFERENCES) ||
+    firstPreferred(models, TEXT_MODEL_PREFERENCES)
+
+  return {
+    textModel,
+    visionModel: visionModel || textModel
+  }
+}
+
+const availableModels = async options => {
+  const rawModels = await listModels(options)
+  const models = filterModelNames(rawModels)
+  logger.info(`Available models: ${models.map(model => model.name).join(', ')}`)
+  return models
+}
+
+const chooseModels = async options => {
+  try {
+    const models = await availableModels(options)
+    const selected = selectModels({ models })
+    if (!selected.textModel) throw new Error('🔴 No suitable model found')
+    return selected
+  } catch (err) {
+    throw new Error(err.message)
+  }
 }
 
 module.exports = async options => {
   try {
-    const _models = await listModels(options)
-    const models = filterModelNames(_models)
-    logger.info(`Available models: ${models.map(m => m.name).join(', ')}`)
-
-    const model = await chooseModel({ models })
-    if (!model) throw new Error('🔴 No suitable model found')
-
+    const models = await availableModels(options)
+    const selected = selectModels({ models })
+    const model = options.purpose === 'vision' ? selected.visionModel : selected.textModel
+    if (!model) {
+      throw new Error('🔴 No suitable model found')
+    }
     return model
   } catch (err) {
     throw new Error(err.message)
   }
 }
+
+module.exports.chooseModels = chooseModels
+module.exports.selectModels = selectModels
+module.exports.VISION_MODEL_HINTS = VISION_MODEL_HINTS

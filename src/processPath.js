@@ -5,6 +5,7 @@ const fs = require('fs').promises
 const logger = require('./logger')
 const processFile = require('./processFile')
 const chooseModel = require('./chooseModel')
+const { chooseModels } = chooseModel
 const { createManifest } = require('./manifest')
 const { collectFiles } = require('./processDirectory')
 const { validateBaseUrl, isPrivateHost } = require('./endpointSecurity')
@@ -22,10 +23,13 @@ module.exports = async ({
   inputPath,
   dryRun,
   force,
+  review,
   manifestFile,
   onManifestReady,
   defaultCase,
   defaultModel,
+  defaultTextModel,
+  defaultVisionModel,
   defaultChars,
   defaultFrames,
   defaultApiKey,
@@ -33,6 +37,7 @@ module.exports = async ({
   defaultLanguage,
   defaultProvider,
   defaultCustomPrompt,
+  defaultMinConfidence,
   defaultIncludeSubdirectories
 }) => {
   try {
@@ -69,8 +74,15 @@ module.exports = async ({
     logger.info(`Base URL: ${safeBaseUrl.origin}`)
     baseURL = safeBaseUrl.toString().replace(/\/$/, '')
 
-    const model = defaultModel || await chooseModel({ baseURL, provider })
-    logger.info(`Model: ${model}`)
+    let textModel = defaultTextModel || defaultModel
+    let visionModel = defaultVisionModel || defaultModel
+    if (!textModel || !visionModel) {
+      const selectedModels = await chooseModels({ baseURL, provider })
+      textModel = textModel || selectedModels.textModel
+      visionModel = visionModel || selectedModels.visionModel
+    }
+    logger.info(`Text model: ${textModel}`)
+    logger.info(`Vision model: ${visionModel}`)
 
     const frames = clamp(defaultFrames, 1, 30, 3)
     logger.info(`Frames: ${frames}`)
@@ -78,7 +90,7 @@ module.exports = async ({
     const _case = defaultCase || 'kebabCase'
     logger.info(`Case: ${_case}`)
 
-    const chars = clamp(defaultChars, 5, 100, 20)
+    const chars = clamp(defaultChars, 5, 100, 48)
     logger.info(`Chars: ${chars}`)
 
     const language = defaultLanguage || 'English'
@@ -92,7 +104,23 @@ module.exports = async ({
       logger.info(`Custom Prompt: ${customPrompt}`)
     }
 
-    const manifest = await createManifest({ manifestFile, settings: { model, provider, _case, chars, language, customPrompt } })
+    const minConfidence = clamp(defaultMinConfidence, 0, 1, 0)
+    logger.info(`Minimum confidence: ${minConfidence}`)
+    if (review) logger.info('Review mode: interactive approval enabled')
+
+    const manifest = await createManifest({
+      manifestFile,
+      settings: {
+        textModel,
+        visionModel,
+        provider,
+        _case,
+        chars,
+        frames,
+        language,
+        customPrompt
+      }
+    })
     // Hand the manifest to the caller before processing starts so an
     // interrupt (SIGINT) mid-run can still flush pending entries.
     if (onManifestReady) onManifestReady(manifest)
@@ -112,20 +140,24 @@ module.exports = async ({
     }
 
     const options = {
-      model,
+      textModel,
+      visionModel,
       _case,
       chars,
       frames,
       apiKey,
       dryRun,
       force,
+      review,
       baseURL,
       language,
       provider,
       inputPath,
       manifest,
       includeSubdirectories,
-      customPrompt
+      customPrompt,
+      minConfidence,
+      namingExamples: []
     }
 
     if (stats.isDirectory()) {

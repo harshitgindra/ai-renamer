@@ -32,10 +32,17 @@ test('getModelResponse: ollama returns response and sends deterministic opts', a
       res.end(JSON.stringify({ response: 'my-file' }))
     })
   })
-  const result = await getModelResponse({ provider: 'ollama', model: 'm', prompt: 'p', baseURL })
+  const result = await getModelResponse({
+    provider: 'ollama',
+    model: 'm',
+    prompt: 'p',
+    systemPrompt: 'system rules',
+    baseURL
+  })
   assert.strictEqual(result, 'my-file')
   assert.strictEqual(received.options.temperature, 0)
   assert.strictEqual(received.options.seed, 42)
+  assert.strictEqual(received.system, 'system rules')
   assert.strictEqual(requestPath, '/api/generate')
   assert.ok(Number(requestHeaders['content-length']) < 1024 * 1024)
   server.close()
@@ -88,8 +95,16 @@ test('getModelResponse: openai image payload declares the MIME type of each file
       res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }))
     })
   })
-  await getModelResponse({ provider: 'openai', model: 'm', prompt: 'p', baseURL, images: [png, jpg, tif] })
-  const urls = received.messages[0].content
+  await getModelResponse({
+    provider: 'openai',
+    model: 'm',
+    prompt: 'p',
+    systemPrompt: 'system rules',
+    baseURL,
+    images: [png, jpg, tif]
+  })
+  assert.strictEqual(received.messages[0].role, 'system')
+  const urls = received.messages[1].content
     .filter(part => part.type === 'image_url')
     .map(part => part.image_url.url)
   assert.match(urls[0], /^data:image\/png;base64,/)

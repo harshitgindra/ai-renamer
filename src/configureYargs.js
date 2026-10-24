@@ -63,6 +63,14 @@ module.exports = async () => {
       type: 'string',
       description: 'Set the model to use (e.g. gemma2, llama3, gpt-4o)'
     })
+    .option('text-model', {
+      type: 'string',
+      description: 'Set the model used for documents and other text files'
+    })
+    .option('vision-model', {
+      type: 'string',
+      description: 'Set the vision model used for images and videos'
+    })
     .option('frames', {
       alias: 'f',
       type: 'number',
@@ -92,6 +100,14 @@ module.exports = async () => {
       alias: 'r',
       type: 'string',
       description: 'Add a custom prompt to the LLM (e.g. "Only describe the background")'
+    })
+    .option('min-confidence', {
+      type: 'number',
+      description: 'Skip recommendations below this confidence from 0 to 1'
+    })
+    .option('review', {
+      type: 'boolean',
+      description: 'Interactively accept, choose, edit, or skip recommendations'
     })
     .option('dry-run', {
       alias: 'd',
@@ -166,6 +182,16 @@ module.exports = async () => {
     flagsProvided = true
   }
 
+  if (argv['text-model']) {
+    config.defaultTextModel = argv['text-model']
+    flagsProvided = true
+  }
+
+  if (argv['vision-model']) {
+    config.defaultVisionModel = argv['vision-model']
+    flagsProvided = true
+  }
+
   if (argv.frames) {
     config.defaultFrames = argv.frames
     flagsProvided = true
@@ -193,6 +219,11 @@ module.exports = async () => {
 
   if (argv['custom-prompt']) {
     config.defaultCustomPrompt = argv['custom-prompt']
+    flagsProvided = true
+  }
+
+  if (argv['min-confidence'] !== undefined) {
+    config.defaultMinConfidence = argv['min-confidence']
     flagsProvided = true
   }
 

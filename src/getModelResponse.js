@@ -47,7 +47,7 @@ const requestWithRetry = async (config) => {
   throw lastErr
 }
 
-const ollamaApis = async ({ model, prompt, images, baseURL, signal }) => {
+const ollamaApis = async ({ model, prompt, systemPrompt, images, baseURL, signal }) => {
   try {
     const url = `${baseURL}/api/generate`
     const data = {
@@ -56,6 +56,7 @@ const ollamaApis = async ({ model, prompt, images, baseURL, signal }) => {
       stream: false,
       options: { temperature: 0, seed: 42 }
     }
+    if (systemPrompt) data.system = systemPrompt
 
     if (images && images.length > 0) {
       data.images = await Promise.all(images.map(async imagePath => {
@@ -78,7 +79,7 @@ const ollamaApis = async ({ model, prompt, images, baseURL, signal }) => {
   }
 }
 
-const openaiApis = async ({ model, prompt, images, apiKey, baseURL, signal }) => {
+const openaiApis = async ({ model, prompt, systemPrompt, images, apiKey, baseURL, signal }) => {
   try {
     const url = `${baseURL}/v1/chat/completions`
     const data = {
@@ -87,15 +88,20 @@ const openaiApis = async ({ model, prompt, images, apiKey, baseURL, signal }) =>
       temperature: 0,
       seed: 42
     }
-    const messages = [{
+    const messages = []
+    if (systemPrompt) {
+      messages.push({ role: 'system', content: systemPrompt })
+    }
+    const userMessage = {
       role: 'user',
       content: [{ type: 'text', text: prompt }]
-    }]
+    }
+    messages.push(userMessage)
 
     if (images && images.length > 0) {
       for (const imagePath of images) {
         const imageData = await fs.promises.readFile(imagePath)
-        messages[0].content.push({
+        userMessage.content.push({
           type: 'image_url',
           image_url: { url: `data:${imageMimeType(imagePath)};base64,${imageData.toString('base64')}` }
         })

@@ -124,8 +124,10 @@ test('configureYargs: --save-defaults persists every supported flag', async () =
   const originalArgv = process.argv
   process.argv = ['node', 'ai-renamer', '/p',
     '--provider=ollama', '--base-url=http://127.0.0.1:9999', '--model=llava:13b',
+    '--text-model=qwen2.5:14b', '--vision-model=llava:13b',
     '--frames=5', '--case=snakeCase', '--chars=30', '--language=Turkish',
-    '--include-subdirectories', '--custom-prompt=focus on titles', '--save-defaults']
+    '--include-subdirectories', '--custom-prompt=focus on titles',
+    '--min-confidence=0.7', '--review', '--save-defaults']
   delete require.cache[require.resolve('../src/configureYargs')]
   const configureYargs = require('../src/configureYargs')
   try {
@@ -134,12 +136,16 @@ test('configureYargs: --save-defaults persists every supported flag', async () =
     assert.strictEqual(onDisk.defaultProvider, 'ollama')
     assert.strictEqual(onDisk.defaultBaseURL, 'http://127.0.0.1:9999')
     assert.strictEqual(onDisk.defaultModel, 'llava:13b')
+    assert.strictEqual(onDisk.defaultTextModel, 'qwen2.5:14b')
+    assert.strictEqual(onDisk.defaultVisionModel, 'llava:13b')
     assert.strictEqual(onDisk.defaultFrames, 5)
     assert.strictEqual(onDisk.defaultCase, 'snakeCase')
     assert.strictEqual(onDisk.defaultChars, 30)
     assert.strictEqual(onDisk.defaultLanguage, 'Turkish')
     assert.strictEqual(onDisk.defaultIncludeSubdirectories, true)
     assert.strictEqual(onDisk.defaultCustomPrompt, 'focus on titles')
+    assert.strictEqual(onDisk.defaultMinConfidence, 0.7)
+    assert.strictEqual(onDisk.defaultReview, undefined)
   } finally {
     process.argv = originalArgv
     restoreConfig()

@@ -3,14 +3,22 @@ const test = require('node:test')
 const path = require('path')
 const assert = require('node:assert')
 const fs = require('fs')
+const { zipSync, strToU8 } = require('fflate')
 
 // Stub the network layer so no real model server is needed.
 const gmrPath = require.resolve('../src/getModelResponse')
+let receivedModel = null
+let receivedOptions = null
+let modelResponse = 'renamed file'
 require.cache[gmrPath] = {
   id: gmrPath,
   filename: gmrPath,
   loaded: true,
-  exports: async () => 'renamed file'
+  exports: async options => {
+    receivedModel = options.model
+    receivedOptions = options
+    return modelResponse
+  }
 }
 
 // Stub ffmpeg/ffprobe so video frame extraction works without ffmpeg.
@@ -94,6 +102,21 @@ test('processFile: unreadable content counts as unsupported, not an error', asyn
   fs.rmSync(root, { recursive: true, force: true })
 })
 
+test('processFile: contentless Office files count as unsupported, not errors', async () => {
+  logger.reset()
+  const root = setup()
+  const file = path.join(root, 'blank.xlsx')
+  fs.writeFileSync(file, Buffer.from(zipSync({
+    'docProps/core.xml': strToU8('<properties/>')
+  })))
+  await processFile({ ...baseOptions(root), filePath: file })
+  assert.strictEqual(logger.stats.unsupported, 1)
+  assert.strictEqual(logger.stats.errors, 0)
+  assert.strictEqual(logger.stats.renamed, 0)
+  assert.ok(fs.existsSync(file))
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
 test('processFile: dry-run does not rename', async () => {
   logger.reset()
   const root = setup()
@@ -102,6 +125,111 @@ test('processFile: dry-run does not rename', async () => {
   await processFile({ ...baseOptions(root, { dryRun: true }), filePath: file })
   assert.ok(fs.existsSync(file), 'original file should still exist in dry-run')
   assert.strictEqual(logger.stats.wouldRename, 1) // logged as would-rename, not renamed
+  assert.strictEqual(logger.stats.renamed, 0)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('processFile: routes images through the configured vision model', async () => {
+  logger.reset()
+  receivedModel = null
+  const root = setup()
+  const file = path.join(root, 'vision.png')
+  fs.writeFileSync(file, 'fakeimage')
+  await processFile({
+    ...baseOptions(root, { dryRun: true, textModel: 'text-model', visionModel: 'vision-model' }),
+    filePath: file
+  })
+  assert.strictEqual(receivedModel, 'vision-model')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('processFile: skips recommendations below the configured confidence', async () => {
+  logger.reset()
+  const root = setup()
+  const file = path.join(root, 'uncertain.png')
+  fs.writeFileSync(file, 'fakeimage')
+  await processFile({
+    ...baseOptions(root, { minConfidence: 0.8 }),
+    filePath: file
+  })
+  assert.ok(fs.existsSync(file))
+  assert.strictEqual(logger.stats.skipped, 1)
+  assert.strictEqual(logger.stats.renamed, 0)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('processFile: review choices become examples for later files', async () => {
+  logger.reset()
+  const root = setup()
+  const file = path.join(root, 'review.png')
+  fs.writeFileSync(file, 'fakeimage')
+  const namingExamples = []
+  await processFile({
+    ...baseOptions(root, {
+      review: true,
+      namingExamples,
+      reviewRecommendation: async () => ({ action: 'edit', name: 'chosen-name' })
+    }),
+    filePath: file
+  })
+  assert.ok(fs.existsSync(path.join(root, 'chosen-name.png')))
+  assert.deepStrictEqual(namingExamples, [{
+    mediaType: 'image',
+    relativeDirectory: '.',
+    suggestedName: 'renamed-file',
+    chosenName: 'chosen-name'
+  }])
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('processFile: only reuses review preferences from the same folder and media type', async () => {
+  logger.reset()
+  receivedOptions = null
+  const root = setup()
+  const folder = path.join(root, 'receipts')
+  fs.mkdirSync(folder)
+  const file = path.join(folder, 'invoice.png')
+  fs.writeFileSync(file, 'fakeimage')
+  const namingExamples = [
+    { mediaType: 'image', relativeDirectory: 'receipts', suggestedName: 'old', chosenName: 'receipt-style' },
+    { mediaType: 'image', relativeDirectory: 'photos', suggestedName: 'old', chosenName: 'photo-style' },
+    { mediaType: 'document', relativeDirectory: 'receipts', suggestedName: 'old', chosenName: 'document-style' }
+  ]
+
+  await processFile({
+    ...baseOptions(root, { dryRun: true, namingExamples }),
+    filePath: file
+  })
+
+  assert.deepStrictEqual(receivedOptions.preferenceExamples, [namingExamples[0]])
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('processFile: review can skip a structured recommendation with alternatives', async () => {
+  logger.reset()
+  const root = setup()
+  const file = path.join(root, 'review-skip.png')
+  fs.writeFileSync(file, 'fakeimage')
+  modelResponse = JSON.stringify({
+    candidates: [
+      { name: 'primary name', confidence: 0.9 },
+      { name: 'alternate name', confidence: 0.8 }
+    ]
+  })
+  try {
+    await processFile({
+      ...baseOptions(root, {
+        review: true,
+        reviewRecommendation: async () => ({ action: 'skip', name: null })
+      }),
+      filePath: file
+    })
+  } finally {
+    modelResponse = 'renamed file'
+  }
+
+  assert.ok(fs.existsSync(file))
+  assert.strictEqual(logger.stats.skipped, 1)
   assert.strictEqual(logger.stats.renamed, 0)
   fs.rmSync(root, { recursive: true, force: true })
 })

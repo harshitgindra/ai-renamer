@@ -4,7 +4,14 @@ const path = require('path')
 const assert = require('node:assert')
 const fs = require('fs')
 
-const { createManifest, SAVE_BATCH_SIZE, acquireLock, releaseLock } = require('../src/manifest')
+const {
+  createManifest,
+  settingsFingerprint,
+  SAVE_BATCH_SIZE,
+  NAMING_PIPELINE_VERSION,
+  acquireLock,
+  releaseLock
+} = require('../src/manifest')
 
 const tmpManifest = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'manifest-')), 'm.json')
 
@@ -161,6 +168,41 @@ test('manifest: names added during the current run are reusable immediately', as
   const m = await createManifest({ manifestFile: file, settings: { model: 'llama', _case: 'kebabCase' } })
   m.add({ hash: 'live', absPath: '/a/x.pdf', newName: 'fresh-name', originalName: 'x.pdf' })
   assert.strictEqual(m.getByHash('live'), 'fresh-name')
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+})
+
+test('manifest: pipeline and frame changes invalidate cached recommendations', async () => {
+  const base = {
+    textModel: 'qwen',
+    visionModel: 'llava',
+    frames: 3,
+    pipelineVersion: NAMING_PIPELINE_VERSION
+  }
+  assert.notStrictEqual(
+    settingsFingerprint(base),
+    settingsFingerprint({ ...base, frames: 5 })
+  )
+  assert.notStrictEqual(
+    settingsFingerprint(base),
+    settingsFingerprint({ ...base, pipelineVersion: NAMING_PIPELINE_VERSION + 1 })
+  )
+
+  const file = tmpManifest()
+  const oldPipeline = await createManifest({
+    manifestFile: file,
+    settings: { ...base, pipelineVersion: NAMING_PIPELINE_VERSION - 1 }
+  })
+  oldPipeline.add({
+    hash: 'pipeline',
+    absPath: '/a/file.pdf',
+    newName: 'old-name',
+    originalName: 'file.pdf'
+  })
+  await oldPipeline.save()
+
+  const currentPipeline = await createManifest({ manifestFile: file, settings: base })
+  assert.strictEqual(currentPipeline.hasPath('pipeline', '/a/file.pdf'), false)
+  assert.strictEqual(currentPipeline.getByHash('pipeline'), undefined)
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
 })
 
