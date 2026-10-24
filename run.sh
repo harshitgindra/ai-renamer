@@ -143,6 +143,8 @@ shift || true
 
 # --- prerequisite: Node.js -------------------------------------------------
 command -v node >/dev/null 2>&1 || die "Node.js is not installed. Install from https://nodejs.org (or 'brew install node')."
+node -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > 20 || (major === 20 && minor >= 16) ? 0 : 1)" ||
+  die "Node.js 20.16 or newer is required (found $(node -v))."
 log "Node.js: $(node -v)"
 command -v npm >/dev/null 2>&1 || die "npm is not installed."
 

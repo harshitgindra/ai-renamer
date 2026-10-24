@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/f8b37c3a-9cc0-48fc-aaea-f25f7b6ee4cc
 
 ## Usage
 
-You need to have [Ollama](https://ollama.com/download) or [LM Studio](https://lmstudio.ai/) and at least one LLM (Llava, Gemma, Llama etc.) installed on your system. You need to have [ffmpeg](https://www.ffmpeg.org/download.html) to rename videos.
+You need Node.js 20.16 or newer, plus [Ollama](https://ollama.com/download) or [LM Studio](https://lmstudio.ai/) and at least one LLM (Llava, Gemma, Llama etc.) installed on your system. You need to have [ffmpeg](https://www.ffmpeg.org/download.html) to rename videos.
 
 Run with NPX
 
@@ -81,7 +81,7 @@ npx ai-renamer /path --provider=lm-studio --base-url=http://127.0.0.1:1234
 
 For convenience, this repository includes `run.sh` — a safe, local-only launcher that manages prerequisites for you and is safe to re-run (e.g. on a schedule). It:
 
-- Verifies **Node.js**/**npm** are installed
+- Verifies **Node.js 20.16+**/**npm** are installed
 - Installs npm dependencies **only if missing** (idempotent)
 - Warns if **ffmpeg** is not installed (only needed for video files)
 - **Health-checks** the local model server and refuses to run if it's unreachable
