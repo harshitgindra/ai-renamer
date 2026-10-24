@@ -60,6 +60,19 @@ Set the provider as `ollama` to use Ollama instead. At the first launch it will 
 npx ai-renamer /path --provider=ollama --model=llava:13b
 ```
 
+For a folder containing both documents and visual media, you can route each
+kind of file to a suitable model:
+
+```bash
+npx ai-renamer /path --provider=ollama \
+  --text-model=qwen2.5:14b \
+  --vision-model=llava:13b
+```
+
+When no model flags are supplied, the tool prefers a text model for documents
+and a vision-capable model for images and videos. `--model` remains a shortcut
+that uses the same model for every file.
+
 ## OpenAI Usage
 
 You need to set the provider as `openai` and the api-key with your API key and it will auto-select the gpt-4o model. But you can assign any model with `--model` flag.
@@ -123,6 +136,11 @@ Any additional arguments after the path are forwarded to `ai-renamer` (e.g. `--c
 
 - `--dry-run` (`-d`): preview the new names without renaming any files
 - `--log-file <path>` (`-g`): append timestamped, structured logs to a file (the launcher sets this automatically)
+- `--review`: interactively accept, choose, edit, or skip each recommendation
+- `--min-confidence <0-1>`: skip suggestions whose reported confidence is below the threshold
+
+Edits and alternative choices made in review mode become naming examples for
+later files of the same type in the same folder during that run.
 
 Progress is reported as the run proceeds. The tool first counts the candidate files, then logs each one with its position and how many are left, e.g.:
 
@@ -148,7 +166,22 @@ Flags:
 
 Because model output is also pinned to deterministic settings (`temperature: 0`, fixed `seed`), the same content produces the same filename every time.
 
-> **Changing naming rules re-processes automatically.** Each manifest entry records a fingerprint of the settings that produced the name (model, provider, `--case`, `--chars`, `--language`, `--custom-prompt`). On a later run with different settings, previously processed files no longer match the fingerprint and are re-analyzed under the new rules — no `--force` needed. Duplicate-name reuse is scoped the same way: a name derived under old settings is never reused once the settings change. `--force` remains available to re-process everything regardless of the manifest (e.g. after editing the manifest by hand, or for entries written by very old versions that predate fingerprints).
+The model is asked for three structured candidates. The CLI ranks them using
+the model confidence, supporting evidence, and a penalty for generic names.
+The strongest candidate is used, while the remaining candidates are written
+to the run log. Plain filename responses remain supported for local models
+that do not reliably produce JSON.
+
+Long documents are sampled from the beginning, middle, and end instead of
+using only the opening text. PDF pages are distributed across the document,
+and spreadsheet shared strings are resolved back into named sheets and cells
+so the model receives useful labels rather than XML indexes.
+
+Video frames are sampled at explicit timestamps spanning the opening, middle,
+and ending portions of the clip. This avoids naming a video from several
+nearly identical frames near the beginning.
+
+> **Changing naming rules re-processes automatically.** Each manifest entry records a fingerprint of the settings and recommendation-pipeline version that produced the name (models, provider, `--case`, `--chars`, `--frames`, `--language`, `--custom-prompt`). On a later run with different settings, or after a prompt/extraction upgrade, previously processed files no longer match the fingerprint and are re-analyzed under the new rules — no `--force` needed. Duplicate-name reuse is scoped the same way: a name derived under old settings is never reused once the settings change. `--force` remains available to re-process everything regardless of the manifest (e.g. after editing the manifest by hand, or for entries written by very old versions that predate fingerprints).
 
 ### File Type Configuration
 
@@ -209,18 +242,25 @@ Options:
                                 http://127.0.0.1:11434 for ollama)      [string]
   -m, --model                   Set the model to use (e.g. gemma2, llama3,
                                 gpt-4o)                                 [string]
+      --text-model              Set the model used for documents and text
+                                                                        [string]
+      --vision-model            Set the model used for images and videos
+                                                                        [string]
   -f, --frames                  Set the maximum number of frames to extract from
                                 videos (e.g. 3, 5, 10)                  [number]
   -c, --case                    Set the case style (e.g. camelCase, pascalCase,
                                 snakeCase, kebabCase)                   [string]
   -x, --chars                   Set the maximum number of characters in the new
-                                filename (e.g. 25)                      [number]
+                                filename (default: 48)                  [number]
   -l, --language                Set the output language (e.g. English, Turkish)
                                                                         [string]
   -s, --include-subdirectories  Include files in subdirectories when processing
                                                                        [boolean]
   -r, --custom-prompt           Add a custom prompt to the LLM (e.g. "Only
                                 describe the background")               [string]
+      --min-confidence          Skip recommendations below this confidence
+                                                                        [number]
+      --review                  Interactively review recommendations    [boolean]
   -d, --dry-run                 Preview new names without renaming any files
                                                                        [boolean]
   -g, --log-file                Append structured logs to the given file path

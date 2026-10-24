@@ -80,11 +80,15 @@ OPTIONS:
 FORWARDABLE ai-renamer FLAGS (appended after the path):
   -c, --case                    Case style: kebabCase, snakeCase, camelCase,
                                 pascalCase, etc.            (default: kebabCase)
-  -x, --chars                   Max characters in the new filename (default: 20)
+  -x, --chars                   Max characters in the new filename (default: 48)
   -l, --language                Output language, e.g. English, Turkish
   -f, --frames                  Max frames to sample from videos   (default: 3)
   -s, --include-subdirectories  Recurse into subfolders
   -r, --custom-prompt           Extra instruction for the model
+      --text-model              Model used for documents and text files
+      --vision-model            Model used for images and videos
+      --min-confidence          Skip recommendations below this confidence
+      --review                  Interactively review each recommendation
   -F, --force                   Re-process files already in the manifest
   -M, --manifest-file           Path to the processed-files manifest
   -a, --api-key                 API key (only for the openai provider)
