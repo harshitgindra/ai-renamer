@@ -11,6 +11,7 @@ const cpPath = require.resolve('child_process')
 const realCp = require('child_process')
 let framesToWrite = 3
 let probeDuration = '12.0\n'
+let ffmpegCalls = []
 require.cache[cpPath] = {
   id: cpPath,
   filename: cpPath,
@@ -22,12 +23,9 @@ require.cache[cpPath] = {
         cb(null, probeDuration, '')
         return
       }
-      // ffmpeg: figure out output dir from the frame path arg
-      const outArg = args.find(a => a.includes('frame_%03d.jpg'))
-      const dir = path.dirname(outArg)
-      for (let i = 1; i <= framesToWrite; i++) {
-        fs.writeFileSync(path.join(dir, `frame_${String(i).padStart(3, '0')}.jpg`), 'jpeg')
-      }
+      ffmpegCalls.push(args)
+      const outArg = args.find(a => /frame_\d+\.jpg$/.test(a))
+      if (ffmpegCalls.length <= framesToWrite) fs.writeFileSync(outArg, 'jpeg')
       cb(null, '', '')
     }
   }
@@ -37,6 +35,7 @@ const extractFrames = require('../src/extractFrames')
 
 test('extractFrames: returns images actually present on disk', async () => {
   framesToWrite = 3
+  ffmpegCalls = []
   const outDir = path.join(os.tmpdir(), `frames-${Date.now()}`)
   const { images, videoPrompt } = await extractFrames({
     frames: 5,
@@ -46,11 +45,14 @@ test('extractFrames: returns images actually present on disk', async () => {
   assert.strictEqual(images.length, 3)
   assert.match(videoPrompt, /3 frames/)
   assert.match(videoPrompt, /12.0-second/)
+  assert.match(videoPrompt, /0.0s, 3.0s, 6.0s/)
+  assert.strictEqual(ffmpegCalls.length, 5)
   fs.rmSync(outDir, { recursive: true, force: true })
 })
 
 test('extractFrames: reflects actual frame count when ffmpeg makes fewer', async () => {
   framesToWrite = 2 // ffmpeg produced fewer than requested
+  ffmpegCalls = []
   const outDir = path.join(os.tmpdir(), `frames2-${Date.now()}`)
   const { images, videoPrompt } = await extractFrames({
     frames: 5,
@@ -64,6 +66,7 @@ test('extractFrames: reflects actual frame count when ffmpeg makes fewer', async
 
 test('extractFrames: throws when no frames were produced', async () => {
   framesToWrite = 0
+  ffmpegCalls = []
   const outDir = path.join(os.tmpdir(), `frames3-${Date.now()}`)
   await assert.rejects(
     () => extractFrames({ frames: 3, inputFile: '/fake/video.mp4', framesOutputDir: outDir }),
@@ -82,6 +85,17 @@ test('extractFrames: throws on invalid/zero video duration', async () => {
   )
   probeDuration = '12.0\n'
   fs.rmSync(outDir, { recursive: true, force: true })
+})
+
+test('extractFrames: samples one frame from the middle of a short video', () => {
+  assert.deepStrictEqual(
+    extractFrames.sampleTimestamps({ duration: 0.5, frames: 3 }),
+    [0.25]
+  )
+  assert.deepStrictEqual(
+    extractFrames.sampleTimestamps({ duration: 5, frames: undefined }),
+    [0, 2.475, 4.95]
+  )
 })
 
 test('extractFrames cleanup: restore child_process', () => {

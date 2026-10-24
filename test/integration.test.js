@@ -24,11 +24,8 @@ require.cache[cpPath] = {
     ...realCp,
     execFile: (cmd, args, cb) => {
       if (cmd === 'ffprobe') { cb(null, '9.0\n', ''); return }
-      const outArg = args.find(a => a.includes('frame_%03d.jpg'))
-      const dir = path.dirname(outArg)
-      for (let i = 1; i <= 3; i++) {
-        fs.writeFileSync(path.join(dir, `frame_${String(i).padStart(3, '0')}.jpg`), 'jpeg')
-      }
+      const outArg = args.find(a => /frame_\d+\.jpg$/.test(a))
+      fs.writeFileSync(outArg, 'jpeg')
       cb(null, '', '')
     }
   }

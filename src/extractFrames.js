@@ -19,6 +19,19 @@ const getVideoDuration = ({ inputFile }) => {
   })
 }
 
+const sampleTimestamps = ({ duration, frames }) => {
+  const requestedFrames = Number.isFinite(Number(frames))
+    ? Math.max(1, Math.floor(Number(frames)))
+    : 3
+  const numFrames = Math.min(requestedFrames, Math.max(1, Math.floor(duration)))
+  if (numFrames === 1) return [duration / 2]
+
+  const ending = Math.max(0, duration - Math.min(0.1, duration / 100))
+  return Array.from({ length: numFrames }, (value, index) =>
+    (ending * index) / (numFrames - 1)
+  )
+}
+
 module.exports = async ({ frames, inputFile, framesOutputDir }) => {
   try {
     await fs.mkdir(framesOutputDir, { recursive: true })
@@ -28,26 +41,31 @@ module.exports = async ({ frames, inputFile, framesOutputDir }) => {
       throw new Error('Could not determine a valid video duration')
     }
 
-    const numFrames = Math.max(1, Math.min(frames, Math.floor(duration)))
-    const frameRate = numFrames / duration
-    const frameInterval = duration / numFrames
+    const timestamps = sampleTimestamps({ duration, frames })
 
-    await new Promise((resolve, reject) => {
-      execFile('ffmpeg', [
-        '-i', inputFile,
-        '-vf', `fps=${frameRate}`,
-        '-frames:v', String(numFrames),
-        '-q:v', '2',
-        path.join(framesOutputDir, 'frame_%03d.jpg'),
-        '-loglevel', 'error'
-      ], (error) => {
-        if (error) {
-          reject(new Error(`Error extracting frames: ${error.message}`))
-          return
-        }
-        resolve()
+    for (let index = 0; index < timestamps.length; index++) {
+      const outputPath = path.join(
+        framesOutputDir,
+        `frame_${String(index + 1).padStart(3, '0')}.jpg`
+      )
+      await new Promise((resolve, reject) => {
+        execFile('ffmpeg', [
+          '-ss', timestamps[index].toFixed(3),
+          '-i', inputFile,
+          '-frames:v', '1',
+          '-q:v', '2',
+          '-y',
+          outputPath,
+          '-loglevel', 'error'
+        ], (error) => {
+          if (error) {
+            reject(new Error(`Error extracting frame at ${timestamps[index].toFixed(1)}s: ${error.message}`))
+            return
+          }
+          resolve()
+        })
       })
-    })
+    }
 
     const allFiles = await fs.readdir(framesOutputDir)
     const images = allFiles
@@ -59,7 +77,14 @@ module.exports = async ({ frames, inputFile, framesOutputDir }) => {
       throw new Error('No frames were extracted from the video')
     }
 
-    const videoPrompt = `Analyze these ${images.length} frames from a ${duration.toFixed(1)}-second video. One frame every ${frameInterval.toFixed(1)} seconds.`
+    const sampledTimes = images
+      .map(imagePath => {
+        const match = path.basename(imagePath).match(/frame_(\d+)\.jpg/)
+        return timestamps[Number(match[1]) - 1]
+      })
+      .map(timestamp => `${timestamp.toFixed(1)}s`)
+      .join(', ')
+    const videoPrompt = `Analyze these ${images.length} frames from a ${duration.toFixed(1)}-second video. Frames were sampled at ${sampledTimes}, including the opening, middle, and ending portions when available.`
 
     return {
       images,
@@ -69,3 +94,5 @@ module.exports = async ({ frames, inputFile, framesOutputDir }) => {
     throw new Error(err.message)
   }
 }
+
+module.exports.sampleTimestamps = sampleTimestamps
